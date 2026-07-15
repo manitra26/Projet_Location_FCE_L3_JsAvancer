@@ -2,7 +2,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { useRouter } from 'next/navigation'; // ← IMPORTANT : Importer useRouter
+import { useRouter } from 'next/navigation';
 import { 
   FaPlus, 
   FaEdit, 
@@ -74,7 +74,7 @@ interface LocationFormData {
 }
 
 export default function LocationsPage() {
-  const router = useRouter(); // ← Déclarer router
+  const router = useRouter();
   
   // États principaux
   const [locations, setLocations] = useState<Location[]>([]);
@@ -270,6 +270,12 @@ export default function LocationsPage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Une erreur est survenue');
     }
+  };
+
+  // Gérer la facturation
+  const handleFacturer = (location: Location) => {
+    // Rediriger vers la page de facturation avec l'ID de la location
+    router.push(`/factures?locationId=${encodeURIComponent(location.Id_loc)}`);
   };
 
   // Ouvrir le formulaire pour modification
@@ -690,6 +696,14 @@ export default function LocationsPage() {
                       title="Supprimer"
                     >
                       <FaTrash size={14} />
+                    </button>
+                    {/* Nouveau bouton Facturer */}
+                    <button
+                      onClick={() => handleFacturer(location)}
+                      className="p-2 text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors"
+                      title="Facturer"
+                    >
+                      <FaFileInvoice size={14} />
                     </button>
                     <button
                       onClick={() => {

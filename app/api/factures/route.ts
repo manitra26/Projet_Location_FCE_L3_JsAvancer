@@ -1,118 +1,214 @@
-/**
- * API Route: Factures
- * Endpoint: /api/factures
- * Méthodes: GET, POST, PUT, DELETE
- */
+// app/api/factures/route.ts
+import { NextResponse } from 'next/server';
+import { query } from '@/lib/db';
 
-import { NextRequest, NextResponse } from "next/server";
-import {
-  getFactures,
-  getFactureById,
-  createFacture,
-  updateFacture,
-  deleteFacture,
-} from "@/backend/routes/factures";
+interface Facture {
+  Id_fact: string;
+  Id_loc: string;
+  Montant_avance?: number;
+  Montant_reste?: number;
+  Date_emission?: string;
+  Date_echeance?: string;
+  Depart?: string;
+  Destination?: string;
+  Code_gare?: string;
+  Exercice?: string;
+  DM?: string;
+  TVA_20?: number;
+  Mois?: string;
+  Compte_A_Debuter?: string;
+  Description?: string;
+  Nom_Responsable_Patrimoine?: string;
+  Montant_hors_taxe?: number;
+  Statut_paiement?: string;
+  Frais_banquaires?: number;
+  Adresse_preneur?: string;
+}
 
-/**
- * GET /api/factures
- */
-export async function GET(request: NextRequest) {
+interface LocationInfo {
+  Id_loc: string;
+  Objet: string;
+  Montant: number;
+  preneur_nom?: string;
+  preneur_adresse?: string;
+  bailleur_nom?: string;
+  Montant_avance?: number;
+  Montant_reste?: number;
+  Id_fact?: string;
+}
+
+// GET - Récupérer les factures d'une location
+export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
-    const search = searchParams.get("search") || undefined;
-    const locationId = searchParams.get("location_id") || undefined;
-    const status = searchParams.get("status") || undefined;
-    const id = searchParams.get("id") || undefined;
+    const locationId = searchParams.get('locationId');
+    const factureId = searchParams.get('id_fact');
 
-    if (id) {
-      const result = await getFactureById(id);
-      return NextResponse.json(result, {
-        status: result.success ? 200 : 404,
+    if (locationId) {
+      // Récupérer les factures pour une location
+      const factures = await query<Facture[]>(
+        `SELECT f.*, p.Adresse as adresse_preneur 
+         FROM facture f 
+         LEFT JOIN location l ON f.Id_loc = l.Id_loc 
+         LEFT JOIN preneur p ON l.Id_pre = p.Id_pre 
+         WHERE f.Id_loc = ? 
+         ORDER BY f.Date_emission DESC`,
+        [locationId]
+      );
+      return NextResponse.json(factures);
+    }
+
+    if (factureId) {
+      // Récupérer une facture spécifique
+      const facture = await query<Facture[]>(
+        'SELECT * FROM facture WHERE Id_fact = ?',
+        [factureId]
+      );
+      return NextResponse.json(facture[0] || null);
+    }
+
+    // Récupérer toutes les factures
+    const factures = await query<Facture[]>(
+      'SELECT * FROM facture ORDER BY Date_emission DESC'
+    );
+    return NextResponse.json(factures);
+  } catch (error) {
+    console.error('Erreur lors de la récupération des factures:', error);
+    return NextResponse.json(
+      { error: 'Erreur interne du serveur' },
+      { status: 500 }
+    );
+  }
+}
+
+// POST - Créer ou mettre à jour une facture
+export async function POST(request: Request) {
+  try {
+    const body = await request.json();
+    const {
+      Id_fact,
+      Id_loc,
+      Montant_avance,
+      Montant_reste,
+      Date_emission,
+      Date_echeance,
+      Depart,
+      Destination,
+      Code_gare,
+      Exercice,
+      DM,
+      TVA_20,
+      Mois,
+      Compte_A_Debuter,
+      Description,
+      Nom_Responsable_Patrimoine,
+      Montant_hors_taxe,
+      Statut_paiement,
+      Frais_banquaires,
+      Adresse_preneur,
+      isEdit
+    } = body;
+
+    if (!Id_fact || !Id_loc) {
+      return NextResponse.json(
+        { error: 'Numéro de facture et ID location requis' },
+        { status: 400 }
+      );
+    }
+
+    // Vérifier si la facture existe
+    const existingFacture = await query<Facture[]>(
+      'SELECT Id_fact FROM facture WHERE Id_fact = ?',
+      [Id_fact]
+    );
+
+    if (isEdit && existingFacture.length > 0) {
+      // Mise à jour
+      await query(
+        `UPDATE facture SET 
+          Id_loc = ?, Montant_avance = ?, Montant_reste = ?,
+          Date_emission = ?, Date_echeance = ?, Depart = ?, Destination = ?,
+          Code_gare = ?, Exercice = ?, DM = ?, TVA_20 = ?, Mois = ?,
+          Compte_A_Debuter = ?, Description = ?, Nom_Responsable_Patrimoine = ?,
+          Montant_hors_taxe = ?, Statut_paiement = ?, Frais_banquaires = ?,
+          Adresse_preneur = ?
+        WHERE Id_fact = ?`,
+        [
+          Id_loc, Montant_avance, Montant_reste,
+          Date_emission, Date_echeance, Depart, Destination,
+          Code_gare, Exercice, DM, TVA_20, Mois,
+          Compte_A_Debuter, Description, Nom_Responsable_Patrimoine,
+          Montant_hors_taxe, Statut_paiement, Frais_banquaires,
+          Adresse_preneur, Id_fact
+        ]
+      );
+      return NextResponse.json({
+        success: true,
+        message: 'Facture mise à jour avec succès',
+        data: { Id_fact, Id_loc }
       });
-    }
-
-    const result = await getFactures(search, locationId, status);
-    return NextResponse.json(result.data || [], { status: 200 });
-  } catch (error) {
-    console.error("API Error:", error);
-    return NextResponse.json(
-      { error: "Erreur lors de la récupération des factures" },
-      { status: 500 }
-    );
-  }
-}
-
-/**
- * POST /api/factures
- */
-export async function POST(request: NextRequest) {
-  try {
-    const data = await request.json();
-    const result = await createFacture(data);
-
-    return NextResponse.json(result, {
-      status: result.success ? 201 : 400,
-    });
-  } catch (error) {
-    console.error("API Error:", error);
-    return NextResponse.json(
-      { error: "Erreur lors de la création de la facture" },
-      { status: 500 }
-    );
-  }
-}
-
-/**
- * PUT /api/factures
- */
-export async function PUT(request: NextRequest) {
-  try {
-    const data = await request.json();
-
-    if (!data.id) {
+    } else if (!isEdit && existingFacture.length === 0) {
+      // Création
+      await query(
+        `INSERT INTO facture (
+          Id_fact, Id_loc, Montant_avance, Montant_reste,
+          Date_emission, Date_echeance, Depart, Destination,
+          Code_gare, Exercice, DM, TVA_20, Mois,
+          Compte_A_Debuter, Description, Nom_Responsable_Patrimoine,
+          Montant_hors_taxe, Statut_paiement, Frais_banquaires,
+          Adresse_preneur
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          Id_fact, Id_loc, Montant_avance, Montant_reste,
+          Date_emission, Date_echeance, Depart, Destination,
+          Code_gare, Exercice, DM, TVA_20, Mois,
+          Compte_A_Debuter, Description, Nom_Responsable_Patrimoine,
+          Montant_hors_taxe, Statut_paiement, Frais_banquaires,
+          Adresse_preneur
+        ]
+      );
+      return NextResponse.json({
+        success: true,
+        message: 'Facture créée avec succès',
+        data: { Id_fact, Id_loc }
+      });
+    } else {
       return NextResponse.json(
-        { error: "ID de la facture requis" },
+        { error: 'La facture existe déjà ou l\'ID est invalide' },
+        { status: 400 }
+      );
+    }
+  } catch (error) {
+    console.error('Erreur lors de l\'enregistrement de la facture:', error);
+    return NextResponse.json(
+      { error: 'Erreur interne du serveur' },
+      { status: 500 }
+    );
+  }
+}
+
+// DELETE - Supprimer une facture
+export async function DELETE(request: Request) {
+  try {
+    const { searchParams } = new URL(request.url);
+    const id = searchParams.get('id');
+
+    if (!id) {
+      return NextResponse.json(
+        { error: 'ID de la facture requis' },
         { status: 400 }
       );
     }
 
-    const result = await updateFacture(data);
-
-    return NextResponse.json(result, {
-      status: result.success ? 200 : 404,
+    await query('DELETE FROM facture WHERE Id_fact = ?', [id]);
+    return NextResponse.json({
+      success: true,
+      message: 'Facture supprimée avec succès'
     });
   } catch (error) {
-    console.error("API Error:", error);
+    console.error('Erreur lors de la suppression de la facture:', error);
     return NextResponse.json(
-      { error: "Erreur lors de la mise à jour de la facture" },
-      { status: 500 }
-    );
-  }
-}
-
-/**
- * DELETE /api/factures
- */
-export async function DELETE(request: NextRequest) {
-  try {
-    const data = await request.json();
-
-    if (!data.id) {
-      return NextResponse.json(
-        { error: "ID de la facture requis" },
-        { status: 400 }
-      );
-    }
-
-    const result = await deleteFacture(data.id);
-
-    return NextResponse.json(result, {
-      status: result.success ? 200 : 404,
-    });
-  } catch (error) {
-    console.error("API Error:", error);
-    return NextResponse.json(
-      { error: "Erreur lors de la suppression de la facture" },
+      { error: 'Erreur interne du serveur' },
       { status: 500 }
     );
   }
