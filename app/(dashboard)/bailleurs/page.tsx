@@ -192,7 +192,15 @@ export default function BailleursPage() {
           </h2>
           <BailleurForm
             onSubmit={handleFormSubmit}
-            initialData={editingBailleur}
+            initialData={
+              editingBailleur
+                ? {
+                    id: editingBailleur.Id_bail,
+                    nom_struct: editingBailleur.Nom_struct,
+                    representant: editingBailleur.Representant,
+                  }
+                : null
+            }
             isLoading={isSubmitting}
             isEditing={!!editingBailleur}
           />

@@ -1,116 +1,102 @@
-/**
- * API Route: Preneurs
- * Endpoint: /api/preneurs
- * Méthodes: GET, POST, PUT, DELETE
- */
+// app/api/preneurs/route.ts
+import { NextResponse } from 'next/server';
+import { query } from '@/lib/db';
 
-import { NextRequest, NextResponse } from "next/server";
-import {
-  getPreneurs,
-  getPreneurById,
-  createPreneur,
-  updatePreneur,
-  deletePreneur,
-} from "@/backend/routes/preneurs";
+interface Preneur {
+  Id_pre: string;
+  Nom_org: string;
+  Representant: string;
+  Adresse: string;
+}
 
-/**
- * GET /api/preneurs
- */
-export async function GET(request: NextRequest) {
+// GET - Récupérer tous les preneurs
+export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
-    const search = searchParams.get("search") || undefined;
-    const id = searchParams.get("id") || undefined;
+    const search = searchParams.get('search') || '';
 
-    if (id) {
-      const result = await getPreneurById(id);
-      return NextResponse.json(result, {
-        status: result.success ? 200 : 404,
+    let sql = 'SELECT * FROM preneur';
+    const params: string[] = [];
+
+    if (search) {
+      sql += ' WHERE Nom_org LIKE ? OR Representant LIKE ? OR Adresse LIKE ?';
+      params.push(`%${search}%`, `%${search}%`, `%${search}%`);
+    }
+
+    sql += ' ORDER BY Nom_org';
+
+    const results = await query<Preneur[]>(sql, params);
+    return NextResponse.json(results);
+  } catch (error) {
+    console.error('Erreur lors de la récupération des preneurs:', error);
+    return NextResponse.json(
+      { error: 'Erreur interne du serveur' },
+      { status: 500 }
+    );
+  }
+}
+
+// POST - Créer ou modifier un preneur
+export async function POST(request: Request) {
+  try {
+    const body = await request.json();
+    const { Id_pre, Nom_org, Representant, Adresse, isEdit } = body;
+
+    if (isEdit) {
+      // Mise à jour
+      await query(
+        `UPDATE preneur SET Nom_org = ?, Representant = ?, Adresse = ? WHERE Id_pre = ?`,
+        [Nom_org, Representant, Adresse, Id_pre]
+      );
+      return NextResponse.json({
+        success: true,
+        message: 'Preneur modifié avec succès',
+        data: { Id_pre, Nom_org, Representant, Adresse }
+      });
+    } else {
+      // Création
+      const newId = `PRE_${Date.now().toString(36)}`;
+      await query(
+        `INSERT INTO preneur (Id_pre, Nom_org, Representant, Adresse) VALUES (?, ?, ?, ?)`,
+        [newId, Nom_org, Representant, Adresse]
+      );
+      return NextResponse.json({
+        success: true,
+        message: 'Preneur créé avec succès',
+        data: { Id_pre: newId, Nom_org, Representant, Adresse }
       });
     }
-
-    const result = await getPreneurs(search);
-    return NextResponse.json(result.data || [], { status: 200 });
   } catch (error) {
-    console.error("API Error:", error);
+    console.error('Erreur lors de l\'enregistrement du preneur:', error);
     return NextResponse.json(
-      { error: "Erreur lors de la récupération des preneurs" },
+      { error: 'Erreur interne du serveur' },
       { status: 500 }
     );
   }
 }
 
-/**
- * POST /api/preneurs
- */
-export async function POST(request: NextRequest) {
+// DELETE - Supprimer un preneur
+export async function DELETE(request: Request) {
   try {
-    const data = await request.json();
-    const result = await createPreneur(data);
+    const { searchParams } = new URL(request.url);
+    const id = searchParams.get('id');
 
-    return NextResponse.json(result, {
-      status: result.success ? 201 : 400,
-    });
-  } catch (error) {
-    console.error("API Error:", error);
-    return NextResponse.json(
-      { error: "Erreur lors de la création du preneur" },
-      { status: 500 }
-    );
-  }
-}
-
-/**
- * PUT /api/preneurs
- */
-export async function PUT(request: NextRequest) {
-  try {
-    const data = await request.json();
-
-    if (!data.id) {
+    if (!id) {
       return NextResponse.json(
-        { error: "ID du preneur requis" },
+        { error: 'ID du preneur requis' },
         { status: 400 }
       );
     }
 
-    const result = await updatePreneur(data);
-
-    return NextResponse.json(result, {
-      status: result.success ? 200 : 404,
+    await query('DELETE FROM preneur WHERE Id_pre = ?', [id]);
+    return NextResponse.json({
+      success: true,
+      message: 'Preneur supprimé avec succès'
     });
   } catch (error) {
-    console.error("API Error:", error);
+    console.error('Erreur lors de la suppression du preneur:', error);
     return NextResponse.json(
-      { error: "Erreur lors de la mise à jour du preneur" },
-      { status: 500 }
-    );
-  }
-}
-
-/**
- * DELETE /api/preneurs
- */
-export async function DELETE(request: NextRequest) {
-  try {
-    const data = await request.json();
-
-    if (!data.id) {
-      return NextResponse.json(
-        { error: "ID du preneur requis" },
-        { status: 400 }
-      );
-    }
-
-    const result = await deletePreneur(data.id);
-
-    return NextResponse.json(result, {
-      status: result.success ? 200 : 404,
-    });
-  } catch (error) {
-    console.error("API Error:", error);
-    return NextResponse.json(
-      { error: "Erreur lors de la suppression du preneur" },
+      { error: 'Erreur interne du serveur' },
       { status: 500 }
     );
   }
