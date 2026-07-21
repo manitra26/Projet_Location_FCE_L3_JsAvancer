@@ -60,41 +60,124 @@ async function restoreLocation(row: TrashRow, data: Record<string, any>) {
   try {
     await connection.beginTransaction();
 
+    const locationId = data.Id_loc || row.id_origine;
+
     const [existingLocation] = await connection.execute(
       "SELECT Id_loc FROM location WHERE Id_loc = ?",
-      [data.Id_loc || row.id_origine]
+      [locationId]
     );
 
     if (Array.isArray(existingLocation) && existingLocation.length > 0) {
       throw new Error("La location existe déjà.");
     }
 
+    // Résolution de Id_pre
+    let idPre = data.Id_pre || data.id_pre || data.id_preneur || data.Id_Pre || data.Id_preneur;
+    if (idPre) {
+      const [validPre] = await connection.execute(
+        "SELECT Id_pre FROM preneur WHERE Id_pre = ?",
+        [idPre]
+      );
+      if (!Array.isArray(validPre) || validPre.length === 0) {
+        idPre = null;
+      }
+    }
+
+    if (!idPre) {
+      const [firstPre] = await connection.execute(
+        "SELECT Id_pre FROM preneur ORDER BY Id_pre LIMIT 1"
+      );
+      if (Array.isArray(firstPre) && firstPre.length > 0) {
+        idPre = (firstPre[0] as any).Id_pre;
+      }
+    }
+
+    if (!idPre) {
+      const defaultIdPre = "PRE_DEFAULT";
+      await connection.execute(
+        `INSERT INTO preneur (Id_pre, Nom_org, Representant, Adresse) 
+         VALUES (?, ?, ?, ?) 
+         ON DUPLICATE KEY UPDATE Id_pre = Id_pre`,
+        [defaultIdPre, "Preneur Général", "Client", "Fianarantsoa"]
+      );
+      idPre = defaultIdPre;
+    }
+
+    // Résolution de Id_bail
+    let idBail = data.Id_bail || data.id_bail || data.id_bailleur || data.Id_Bail || data.Id_bailleur;
+    if (idBail) {
+      const [validBail] = await connection.execute(
+        "SELECT Id_bail FROM bailleur WHERE Id_bail = ?",
+        [idBail]
+      );
+      if (!Array.isArray(validBail) || validBail.length === 0) {
+        idBail = null;
+      }
+    }
+
+    if (!idBail) {
+      const [firstBail] = await connection.execute(
+        "SELECT Id_bail FROM bailleur ORDER BY Id_bail LIMIT 1"
+      );
+      if (Array.isArray(firstBail) && firstBail.length > 0) {
+        idBail = (firstBail[0] as any).Id_bail;
+      }
+    }
+
+    if (!idBail) {
+      const defaultIdBail = "BAIL_DEFAULT";
+      await connection.execute(
+        `INSERT INTO bailleur (Id_bail, Nom_struct, Representant) 
+         VALUES (?, ?, ?) 
+         ON DUPLICATE KEY UPDATE Id_bail = Id_bail`,
+        [defaultIdBail, "FCE Fianarantsoa", "Direction FCE"]
+      );
+      idBail = defaultIdBail;
+    }
+
+    const formatDateForDb = (val: any) => {
+      if (!val) return null;
+      try {
+        const d = new Date(val);
+        if (isNaN(d.getTime())) return null;
+        return d.toISOString().slice(0, 10);
+      } catch {
+        return null;
+      }
+    };
+
+    const dateDeb = formatDateForDb(data.Date_deb);
+    const dateFin = formatDateForDb(data.Date_fin);
+
     await connection.execute(
       `INSERT INTO location (
         Id_loc, Type, Objet, Place, Date_deb, Date_fin, Montant, Statut, Id_pre, Id_bail
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
-        data.Id_loc || row.id_origine,
-        data.Type || null,
-        data.Objet || null,
-        data.Place || null,
-        data.Date_deb || null,
-        data.Date_fin || null,
+        locationId,
+        data.Type || "Divers",
+        data.Objet || "Location",
+        data.Place || "Fianarantsoa",
+        dateDeb,
+        dateFin,
         data.Montant || 0,
-        data.Statut || "A restaurer",
-        data.Id_pre || null,
-        data.Id_bail || null,
+        data.Statut || "Actif",
+        idPre,
+        idBail,
       ]
     );
 
     if (data.Delai_des !== undefined || data.Penalites !== undefined) {
       await connection.execute(
         `INSERT INTO conditions (Id_loc, Delai_des, Penalites) VALUES (?, ?, ?)`,
-        [data.Id_loc || row.id_origine, data.Delai_des || null, data.Penalites || null]
+        [locationId, data.Delai_des || null, data.Penalites || null]
       );
     }
 
     if (data.Id_fact) {
+      const dateEmission = formatDateForDb(data.Date_emission);
+      const dateEcheance = formatDateForDb(data.Date_echeance);
+
       await connection.execute(
         `INSERT INTO facture (
           Id_fact, Id_loc, Montant_avance, Montant_reste, Date_emission, Date_echeance,
@@ -103,11 +186,11 @@ async function restoreLocation(row: TrashRow, data: Record<string, any>) {
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           data.Id_fact,
-          data.Id_loc || row.id_origine,
+          locationId,
           data.Montant_avance || 0,
           data.Montant_reste || 0,
-          data.Date_emission || null,
-          data.Date_echeance || null,
+          dateEmission,
+          dateEcheance,
           data.Depart || null,
           data.Destination || null,
           data.Code_gare || null,

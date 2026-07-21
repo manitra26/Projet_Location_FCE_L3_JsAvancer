@@ -3,6 +3,7 @@
 
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
+import { motion, AnimatePresence } from 'framer-motion';
 import { 
   FaPlus, 
   FaEdit, 
@@ -18,7 +19,11 @@ import {
   FaUserTie,
   FaFileInvoice,
   FaPrint,
-  FaArrowLeft
+  FaArrowLeft,
+  FaFilter,
+  FaTag,
+  FaCheckCircle,
+  FaClock
 } from 'react-icons/fa';
 
 interface Preneur {
@@ -82,6 +87,7 @@ export default function LocationsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
+  const [selectedStatus, setSelectedStatus] = useState<string>('Tous');
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
   // États du formulaire
@@ -110,6 +116,18 @@ export default function LocationsPage() {
   // Données pour les sélecteurs
   const [preneurs, setPreneurs] = useState<Preneur[]>([]);
   const [bailleurs, setBailleurs] = useState<Bailleur[]>([]);
+
+  // Formater les dates proprement (ex: 2026-07-20T21:00:00.000Z -> 20 juil. 2026)
+  const formatDate = (dateStr?: string) => {
+    if (!dateStr) return 'N/A';
+    try {
+      const d = new Date(dateStr);
+      if (isNaN(d.getTime())) return dateStr;
+      return d.toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric' });
+    } catch {
+      return dateStr;
+    }
+  };
 
   // Charger les données
   const fetchLocations = async () => {
@@ -161,18 +179,26 @@ export default function LocationsPage() {
 
   // Filtrer en temps réel
   useEffect(() => {
-    if (searchTerm === '') {
-      setFilteredLocations(locations);
-    } else {
-      const filtered = locations.filter(l =>
-        l.Type?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        l.Objet?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        l.Place?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        l.Id_loc?.toLowerCase().includes(searchTerm.toLowerCase())
-      );
-      setFilteredLocations(filtered);
+    let result = locations;
+
+    if (selectedStatus !== 'Tous') {
+      result = result.filter(l => l.Statut === selectedStatus);
     }
-  }, [searchTerm, locations]);
+
+    if (searchTerm.trim() !== '') {
+      const term = searchTerm.toLowerCase();
+      result = result.filter(l =>
+        l.Type?.toLowerCase().includes(term) ||
+        l.Objet?.toLowerCase().includes(term) ||
+        l.Place?.toLowerCase().includes(term) ||
+        l.Id_loc?.toLowerCase().includes(term) ||
+        l.Id_fact?.toLowerCase().includes(term) ||
+        l.Nom_org?.toLowerCase().includes(term)
+      );
+    }
+
+    setFilteredLocations(result);
+  }, [searchTerm, selectedStatus, locations]);
 
   // Validation du formulaire
   const validateForm = (): boolean => {
@@ -182,7 +208,7 @@ export default function LocationsPage() {
     if (!formData.Id_loc.trim()) {
       errors.Id_loc = "L'ID de la location est requis";
     } else if (!idLocPattern.test(formData.Id_loc)) {
-      errors.Id_loc = "Format: XXX-XXX/XXXX/YYYY (ex: 480-012/PARK/2025)";
+      errors.Id_loc = "Format requise: XXX-XXX/XXXX/YYYY (ex: 480-012/PARK/2025)";
     }
 
     const idFactPattern = /^[A-Za-z0-9-]{1,10}$/;
@@ -274,7 +300,6 @@ export default function LocationsPage() {
 
   // Gérer la facturation
   const handleFacturer = (location: Location) => {
-    // Rediriger vers la page de facturation avec l'ID de la location
     router.push(`/factures?locationId=${encodeURIComponent(location.Id_loc)}`);
   };
 
@@ -286,8 +311,8 @@ export default function LocationsPage() {
       Type: location.Type || '',
       Objet: location.Objet || '',
       Place: location.Place || '',
-      Date_deb: location.Date_deb || '',
-      Date_fin: location.Date_fin || '',
+      Date_deb: location.Date_deb ? location.Date_deb.split('T')[0] : '',
+      Date_fin: location.Date_fin ? location.Date_fin.split('T')[0] : '',
       Montant: location.Montant || '',
       Montant_avance: location.Montant_avance || '',
       Montant_reste: location.Montant_reste || '',
@@ -339,520 +364,596 @@ export default function LocationsPage() {
     resetForm();
   };
 
-  // Rendu du formulaire
+  const getStatusBadge = (status: string) => {
+    if (status === 'Vendu') {
+      return (
+        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+          <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+          Vendu
+        </span>
+      );
+    }
+    return (
+      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+        <span className="w-2 h-2 rounded-full bg-indigo-500 animate-pulse"></span>
+        {status || 'Acompte versé'}
+      </span>
+    );
+  };
+
+  // Rendu du formulaire Modal
   const renderForm = () => (
-    <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4 animate-fade-in">
-      <div className="bg-white rounded-2xl shadow-2xl max-w-4xl w-full max-h-[90vh] overflow-y-auto">
-        <div className="p-6 border-b border-gray-200 sticky top-0 bg-white rounded-t-2xl">
-          <div className="flex items-center justify-between">
-            <h2 className="text-xl font-bold text-[#2c3e50] flex items-center gap-2">
-              {isEdit ? <FaEdit className="text-blue-500" /> : <FaPlus className="text-green-500" />}
-              {isEdit ? 'Modifier la location' : 'Ajouter une location'}
-            </h2>
+    <AnimatePresence>
+      <div className="fixed inset-0 bg-slate-950/60 backdrop-blur-md z-50 flex items-center justify-center p-4">
+        <motion.div
+          initial={{ opacity: 0, scale: 0.95, y: 15 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          exit={{ opacity: 0, scale: 0.95, y: 15 }}
+          transition={{ duration: 0.2 }}
+          className="bg-white rounded-3xl shadow-2xl max-w-4xl w-full max-h-[90vh] overflow-y-auto border border-slate-100"
+        >
+          <div className="p-6 border-b border-slate-100 sticky top-0 bg-white/95 backdrop-blur-md rounded-t-3xl z-10 flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <span className={`p-2.5 rounded-xl ${isEdit ? 'bg-amber-50 text-amber-600' : 'bg-indigo-50 text-indigo-600'}`}>
+                {isEdit ? <FaEdit className="text-base" /> : <FaPlus className="text-base" />}
+              </span>
+              <div>
+                <h2 className="text-lg font-bold text-slate-800">
+                  {isEdit ? 'Modifier la location' : 'Créer une nouvelle location'}
+                </h2>
+                <p className="text-xs text-slate-500 font-medium">
+                  {isEdit ? `ID: ${editId}` : 'Complétez les informations requises'}
+                </p>
+              </div>
+            </div>
             <button
               onClick={handleCloseForm}
-              className="p-2 hover:bg-gray-100 rounded-lg transition-colors"
-            >
-              <FaTimes className="text-gray-500" />
-            </button>
-          </div>
-        </div>
-
-        <form onSubmit={handleSubmit} className="p-6">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {/* ID Location */}
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
-                ID Location *
-              </label>
-              <input
-                type="text"
-                value={formData.Id_loc}
-                onChange={(e) => setFormData({ ...formData, Id_loc: e.target.value })}
-                className={`w-full px-4 py-2.5 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all
-                  ${formErrors.Id_loc ? 'border-red-500' : 'border-gray-300'}`}
-                placeholder="Ex: 480-012/PARK/2025"
-              />
-              {formErrors.Id_loc && <p className="mt-1 text-sm text-red-600">{formErrors.Id_loc}</p>}
-            </div>
-
-            {/* Numéro Facture */}
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
-                Numéro de la facture *
-              </label>
-              <input
-                type="text"
-                value={formData.Id_fact}
-                onChange={(e) => setFormData({ ...formData, Id_fact: e.target.value })}
-                className={`w-full px-4 py-2.5 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all
-                  ${formErrors.Id_fact ? 'border-red-500' : 'border-gray-300'}`}
-                placeholder="Ex: FACT-1234"
-              />
-              {formErrors.Id_fact && <p className="mt-1 text-sm text-red-600">{formErrors.Id_fact}</p>}
-            </div>
-
-            {/* Type */}
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
-                Type de location *
-              </label>
-              <input
-                type="text"
-                value={formData.Type}
-                onChange={(e) => setFormData({ ...formData, Type: e.target.value })}
-                className={`w-full px-4 py-2.5 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all
-                  ${formErrors.Type ? 'border-red-500' : 'border-gray-300'}`}
-                placeholder="Ex: Parking"
-              />
-              {formErrors.Type && <p className="mt-1 text-sm text-red-600">{formErrors.Type}</p>}
-            </div>
-
-            {/* Objet */}
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
-                Objet *
-              </label>
-              <input
-                type="text"
-                value={formData.Objet}
-                onChange={(e) => setFormData({ ...formData, Objet: e.target.value })}
-                className={`w-full px-4 py-2.5 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all
-                  ${formErrors.Objet ? 'border-red-500' : 'border-gray-300'}`}
-                placeholder="Ex: Organisation du gouvernement"
-              />
-              {formErrors.Objet && <p className="mt-1 text-sm text-red-600">{formErrors.Objet}</p>}
-            </div>
-
-            {/* Lieu */}
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
-                Lieu *
-              </label>
-              <input
-                type="text"
-                value={formData.Place}
-                onChange={(e) => setFormData({ ...formData, Place: e.target.value })}
-                className={`w-full px-4 py-2.5 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all
-                  ${formErrors.Place ? 'border-red-500' : 'border-gray-300'}`}
-                placeholder="Ex: Parking devant la Gare"
-              />
-              {formErrors.Place && <p className="mt-1 text-sm text-red-600">{formErrors.Place}</p>}
-            </div>
-
-            {/* Date début */}
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
-                Date de début *
-              </label>
-              <input
-                type="date"
-                value={formData.Date_deb}
-                onChange={(e) => setFormData({ ...formData, Date_deb: e.target.value })}
-                className={`w-full px-4 py-2.5 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all
-                  ${formErrors.Date_deb ? 'border-red-500' : 'border-gray-300'}`}
-              />
-              {formErrors.Date_deb && <p className="mt-1 text-sm text-red-600">{formErrors.Date_deb}</p>}
-            </div>
-
-            {/* Date fin */}
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
-                Date de fin *
-              </label>
-              <input
-                type="date"
-                value={formData.Date_fin}
-                onChange={(e) => setFormData({ ...formData, Date_fin: e.target.value })}
-                className={`w-full px-4 py-2.5 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all
-                  ${formErrors.Date_fin ? 'border-red-500' : 'border-gray-300'}`}
-              />
-              {formErrors.Date_fin && <p className="mt-1 text-sm text-red-600">{formErrors.Date_fin}</p>}
-            </div>
-
-            {/* Montant total */}
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
-                Montant total (Ar) *
-              </label>
-              <input
-                type="number"
-                value={formData.Montant}
-                onChange={(e) => setFormData({ ...formData, Montant: e.target.value })}
-                className={`w-full px-4 py-2.5 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all
-                  ${formErrors.Montant ? 'border-red-500' : 'border-gray-300'}`}
-                placeholder="0"
-              />
-              {formErrors.Montant && <p className="mt-1 text-sm text-red-600">{formErrors.Montant}</p>}
-            </div>
-
-            {/* Montant avance */}
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
-                Montant avance (Ar)
-              </label>
-              <input
-                type="number"
-                value={formData.Montant_avance}
-                onChange={(e) => setFormData({ ...formData, Montant_avance: e.target.value })}
-                className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all"
-                placeholder="0"
-              />
-            </div>
-
-            {/* Montant reste */}
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
-                Montant reste (Ar)
-              </label>
-              <input
-                type="number"
-                value={formData.Montant_reste}
-                onChange={(e) => setFormData({ ...formData, Montant_reste: e.target.value })}
-                className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all"
-                placeholder="0"
-              />
-            </div>
-
-            {/* Statut */}
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
-                Statut du paiement *
-              </label>
-              <select
-                value={formData.Statut}
-                onChange={(e) => setFormData({ ...formData, Statut: e.target.value })}
-                className={`w-full px-4 py-2.5 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all
-                  ${formErrors.Statut ? 'border-red-500' : 'border-gray-300'}`}
-              >
-                <option value="Acompte versé">Avance à Payé</option>
-                <option value="Vendu">Vendu</option>
-              </select>
-              {formErrors.Statut && <p className="mt-1 text-sm text-red-600">{formErrors.Statut}</p>}
-            </div>
-
-            {/* Locataire */}
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
-                Locataire *
-              </label>
-              <select
-                value={formData.Id_pre}
-                onChange={(e) => setFormData({ ...formData, Id_pre: e.target.value })}
-                className={`w-full px-4 py-2.5 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all
-                  ${formErrors.Id_pre ? 'border-red-500' : 'border-gray-300'}`}
-              >
-                <option value="">Sélectionner un locataire</option>
-                {preneurs.map((p) => (
-                  <option key={p.Id_pre} value={p.Id_pre}>
-                    {p.Representant} - {p.Nom_org}
-                  </option>
-                ))}
-              </select>
-              {formErrors.Id_pre && <p className="mt-1 text-sm text-red-600">{formErrors.Id_pre}</p>}
-            </div>
-
-            {/* Bailleur */}
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
-                Bailleur *
-              </label>
-              <select
-                value={formData.Id_bail}
-                onChange={(e) => setFormData({ ...formData, Id_bail: e.target.value })}
-                className={`w-full px-4 py-2.5 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all
-                  ${formErrors.Id_bail ? 'border-red-500' : 'border-gray-300'}`}
-              >
-                <option value="">Sélectionner un bailleur</option>
-                {bailleurs.map((b) => (
-                  <option key={b.Id_bail} value={b.Id_bail}>
-                    {b.Representant} - {b.Nom_struct}
-                  </option>
-                ))}
-              </select>
-              {formErrors.Id_bail && <p className="mt-1 text-sm text-red-600">{formErrors.Id_bail}</p>}
-            </div>
-
-            {/* Délai de désinstallation */}
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
-                Délai de désinstallation
-              </label>
-              <input
-                type="text"
-                value={formData.Delai_des}
-                onChange={(e) => setFormData({ ...formData, Delai_des: e.target.value })}
-                className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all"
-                placeholder="Ex: 12 h après l'événement"
-              />
-            </div>
-
-            {/* Pénalités */}
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">
-                Pénalités
-              </label>
-              <input
-                type="text"
-                value={formData.Penalites}
-                onChange={(e) => setFormData({ ...formData, Penalites: e.target.value })}
-                className="w-full px-4 py-2.5 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all"
-                placeholder="Ex: Amende en cas de retard"
-              />
-            </div>
-          </div>
-
-          <div className="flex gap-3 pt-6 mt-4 border-t border-gray-200">
-            <button
-              type="submit"
-              className="flex-1 bg-blue-600 text-white px-6 py-3 rounded-lg hover:bg-blue-700 transition-colors flex items-center justify-center gap-2 font-medium"
-            >
-              <FaSave />
-              {isEdit ? 'Mettre à jour' : 'Enregistrer'}
-            </button>
-            <button
-              type="button"
-              onClick={handleCloseForm}
-              className="px-6 py-3 border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors flex items-center gap-2 font-medium"
+              className="p-2 hover:bg-slate-100 rounded-xl transition-colors text-slate-400 hover:text-slate-700"
             >
               <FaTimes />
-              Annuler
             </button>
           </div>
-        </form>
-      </div>
-    </div>
-  );
 
-  // Rendu du tableau
-  const renderTable = () => (
-    <div className="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead className="bg-gray-50">
-            <tr className="text-left text-gray-500">
-              <th className="px-4 py-3 font-semibold text-xs uppercase tracking-wider">ID Location</th>
-              <th className="px-4 py-3 font-semibold text-xs uppercase tracking-wider hidden lg:table-cell">N° Facture</th>
-              <th className="px-4 py-3 font-semibold text-xs uppercase tracking-wider hidden md:table-cell">Type</th>
-              <th className="px-4 py-3 font-semibold text-xs uppercase tracking-wider">Objet</th>
-              <th className="px-4 py-3 font-semibold text-xs uppercase tracking-wider hidden lg:table-cell">Lieu</th>
-              <th className="px-4 py-3 font-semibold text-xs uppercase tracking-wider hidden xl:table-cell">Date Début</th>
-              <th className="px-4 py-3 font-semibold text-xs uppercase tracking-wider hidden xl:table-cell">Date Fin</th>
-              <th className="px-4 py-3 font-semibold text-xs uppercase tracking-wider">Montant</th>
-              <th className="px-4 py-3 font-semibold text-xs uppercase tracking-wider hidden md:table-cell">Statut</th>
-              <th className="px-4 py-3 font-semibold text-xs uppercase tracking-wider text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-gray-100">
-            {filteredLocations.map((location) => (
-              <tr key={location.Id_loc} className="hover:bg-gray-50 transition-colors">
-                <td className="px-4 py-3">
-                  <span className="bg-blue-50 text-blue-700 px-2.5 py-1 rounded-lg text-xs font-mono">
-                    {location.Id_loc}
-                  </span>
-                </td>
-                <td className="px-4 py-3 text-gray-600 hidden lg:table-cell">
-                  {location.Id_fact || 'N/A'}
-                </td>
-                <td className="px-4 py-3 text-gray-600 hidden md:table-cell">
-                  {location.Type}
-                </td>
-                <td className="px-4 py-3 font-medium text-[#2c3e50] max-w-[150px] truncate">
-                  {location.Objet}
-                </td>
-                <td className="px-4 py-3 text-gray-500 hidden lg:table-cell max-w-[150px] truncate">
-                  {location.Place}
-                </td>
-                <td className="px-4 py-3 text-gray-500 text-xs hidden xl:table-cell">
-                  {location.Date_deb}
-                </td>
-                <td className="px-4 py-3 text-gray-500 text-xs hidden xl:table-cell">
-                  {location.Date_fin}
-                </td>
-                <td className="px-4 py-3 font-semibold text-[#2c3e50]">
-                  {location.Montant.toLocaleString()} Ar
-                </td>
-                <td className="px-4 py-3 hidden md:table-cell">
-                  <span className={`px-2.5 py-1 rounded-full text-xs font-medium ${
-                    location.Statut === 'Vendu' 
-                      ? 'bg-green-100 text-green-800' 
-                      : 'bg-blue-100 text-blue-800'
-                  }`}>
-                    {location.Statut}
-                  </span>
-                </td>
-                <td className="px-4 py-3 text-right">
-                  <div className="flex items-center justify-end gap-1">
-                    <button
-                      onClick={() => handleEdit(location)}
-                      className="p-2 text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
-                      title="Modifier"
-                    >
-                      <FaEdit size={14} />
-                    </button>
-                    <button
-                      onClick={() => handleDelete(location.Id_loc)}
-                      className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-                      title="Supprimer"
-                    >
-                      <FaTrash size={14} />
-                    </button>
-                    {/* Nouveau bouton Facturer */}
-                    <button
-                      onClick={() => handleFacturer(location)}
-                      className="p-2 text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors"
-                      title="Facturer"
-                    >
-                      <FaFileInvoice size={14} />
-                    </button>
-                    <button
-                      onClick={() => {
-                        const encodedId = encodeURIComponent(location.Id_loc);
-                        router.push(`/locations/contrat/${encodedId}` as any);
-                      }}
-                      className="p-2 text-purple-600 hover:bg-purple-50 rounded-lg transition-colors"
-                      title="Imprimer"
-                    >
-                      <FaPrint size={14} />
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+          <form onSubmit={handleSubmit} className="p-6 space-y-6">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              {/* ID Location */}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                  ID Location *
+                </label>
+                <input
+                  type="text"
+                  value={formData.Id_loc}
+                  onChange={(e) => setFormData({ ...formData, Id_loc: e.target.value })}
+                  className={`w-full px-4 py-2.5 bg-slate-50 border rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all font-mono text-xs ${
+                    formErrors.Id_loc ? 'border-rose-300 ring-rose-200' : 'border-slate-200'
+                  }`}
+                  placeholder="Ex: 480-012/PARK/2025"
+                />
+                {formErrors.Id_loc && <p className="mt-1 text-xs text-rose-600 font-medium">{formErrors.Id_loc}</p>}
+              </div>
 
-      {filteredLocations.length === 0 && !loading && (
-        <div className="text-center py-12">
-          <FaFileAlt className="text-4xl text-gray-300 mx-auto mb-3" />
-          <p className="text-gray-500">Aucune location trouvée</p>
-          {searchTerm && (
-            <button
-              onClick={() => setSearchTerm('')}
-              className="mt-2 text-blue-600 hover:text-blue-700 text-sm"
-            >
-              Effacer la recherche
-            </button>
-          )}
-        </div>
-      )}
-    </div>
+              {/* Numéro Facture */}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                  Numéro de la Facture *
+                </label>
+                <input
+                  type="text"
+                  value={formData.Id_fact}
+                  onChange={(e) => setFormData({ ...formData, Id_fact: e.target.value })}
+                  className={`w-full px-4 py-2.5 bg-slate-50 border rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all text-xs ${
+                    formErrors.Id_fact ? 'border-rose-300' : 'border-slate-200'
+                  }`}
+                  placeholder="Ex: FACT-1234"
+                />
+                {formErrors.Id_fact && <p className="mt-1 text-xs text-rose-600 font-medium">{formErrors.Id_fact}</p>}
+              </div>
+
+              {/* Type */}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                  Type de Location *
+                </label>
+                <input
+                  type="text"
+                  value={formData.Type}
+                  onChange={(e) => setFormData({ ...formData, Type: e.target.value })}
+                  className={`w-full px-4 py-2.5 bg-slate-50 border rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all text-xs ${
+                    formErrors.Type ? 'border-rose-300' : 'border-slate-200'
+                  }`}
+                  placeholder="Ex: Parking, Local commercial..."
+                />
+                {formErrors.Type && <p className="mt-1 text-xs text-rose-600 font-medium">{formErrors.Type}</p>}
+              </div>
+
+              {/* Objet */}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                  Objet de la Location *
+                </label>
+                <input
+                  type="text"
+                  value={formData.Objet}
+                  onChange={(e) => setFormData({ ...formData, Objet: e.target.value })}
+                  className={`w-full px-4 py-2.5 bg-slate-50 border rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all text-xs ${
+                    formErrors.Objet ? 'border-rose-300' : 'border-slate-200'
+                  }`}
+                  placeholder="Ex: Événement d'un jeune..."
+                />
+                {formErrors.Objet && <p className="mt-1 text-xs text-rose-600 font-medium">{formErrors.Objet}</p>}
+              </div>
+
+              {/* Lieu */}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                  Lieu / Place *
+                </label>
+                <input
+                  type="text"
+                  value={formData.Place}
+                  onChange={(e) => setFormData({ ...formData, Place: e.target.value })}
+                  className={`w-full px-4 py-2.5 bg-slate-50 border rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all text-xs ${
+                    formErrors.Place ? 'border-rose-300' : 'border-slate-200'
+                  }`}
+                  placeholder="Ex: Devant la Gare..."
+                />
+                {formErrors.Place && <p className="mt-1 text-xs text-rose-600 font-medium">{formErrors.Place}</p>}
+              </div>
+
+              {/* Statut */}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                  Statut du Paiement *
+                </label>
+                <select
+                  value={formData.Statut}
+                  onChange={(e) => setFormData({ ...formData, Statut: e.target.value })}
+                  className={`w-full px-4 py-2.5 bg-slate-50 border rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all text-xs ${
+                    formErrors.Statut ? 'border-rose-300' : 'border-slate-200'
+                  }`}
+                >
+                  <option value="Acompte versé">Acompte versé</option>
+                  <option value="Vendu">Vendu</option>
+                </select>
+                {formErrors.Statut && <p className="mt-1 text-xs text-rose-600 font-medium">{formErrors.Statut}</p>}
+              </div>
+
+              {/* Date début */}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                  Date de Début *
+                </label>
+                <input
+                  type="date"
+                  value={formData.Date_deb}
+                  onChange={(e) => setFormData({ ...formData, Date_deb: e.target.value })}
+                  className={`w-full px-4 py-2.5 bg-slate-50 border rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all text-xs ${
+                    formErrors.Date_deb ? 'border-rose-300' : 'border-slate-200'
+                  }`}
+                />
+                {formErrors.Date_deb && <p className="mt-1 text-xs text-rose-600 font-medium">{formErrors.Date_deb}</p>}
+              </div>
+
+              {/* Date fin */}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                  Date de Fin *
+                </label>
+                <input
+                  type="date"
+                  value={formData.Date_fin}
+                  onChange={(e) => setFormData({ ...formData, Date_fin: e.target.value })}
+                  className={`w-full px-4 py-2.5 bg-slate-50 border rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all text-xs ${
+                    formErrors.Date_fin ? 'border-rose-300' : 'border-slate-200'
+                  }`}
+                />
+                {formErrors.Date_fin && <p className="mt-1 text-xs text-rose-600 font-medium">{formErrors.Date_fin}</p>}
+              </div>
+
+              {/* Montant total */}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                  Montant Total (Ar) *
+                </label>
+                <input
+                  type="number"
+                  value={formData.Montant}
+                  onChange={(e) => setFormData({ ...formData, Montant: e.target.value })}
+                  className={`w-full px-4 py-2.5 bg-slate-50 border rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all text-xs font-bold ${
+                    formErrors.Montant ? 'border-rose-300' : 'border-slate-200'
+                  }`}
+                  placeholder="0"
+                />
+                {formErrors.Montant && <p className="mt-1 text-xs text-rose-600 font-medium">{formErrors.Montant}</p>}
+              </div>
+
+              {/* Montant avance */}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                  Montant Avance (Ar)
+                </label>
+                <input
+                  type="number"
+                  value={formData.Montant_avance}
+                  onChange={(e) => setFormData({ ...formData, Montant_avance: e.target.value })}
+                  className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all text-xs"
+                  placeholder="0"
+                />
+              </div>
+
+              {/* Locataire */}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                  Locataire / Preneur *
+                </label>
+                <select
+                  value={formData.Id_pre}
+                  onChange={(e) => setFormData({ ...formData, Id_pre: e.target.value })}
+                  className={`w-full px-4 py-2.5 bg-slate-50 border rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all text-xs ${
+                    formErrors.Id_pre ? 'border-rose-300' : 'border-slate-200'
+                  }`}
+                >
+                  <option value="">Sélectionner un locataire</option>
+                  {preneurs.map((p) => (
+                    <option key={p.Id_pre} value={p.Id_pre}>
+                      {p.Representant} ({p.Nom_org})
+                    </option>
+                  ))}
+                </select>
+                {formErrors.Id_pre && <p className="mt-1 text-xs text-rose-600 font-medium">{formErrors.Id_pre}</p>}
+              </div>
+
+              {/* Bailleur */}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                  Bailleur *
+                </label>
+                <select
+                  value={formData.Id_bail}
+                  onChange={(e) => setFormData({ ...formData, Id_bail: e.target.value })}
+                  className={`w-full px-4 py-2.5 bg-slate-50 border rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all text-xs ${
+                    formErrors.Id_bail ? 'border-rose-300' : 'border-slate-200'
+                  }`}
+                >
+                  <option value="">Sélectionner un bailleur</option>
+                  {bailleurs.map((b) => (
+                    <option key={b.Id_bail} value={b.Id_bail}>
+                      {b.Representant} ({b.Nom_struct})
+                    </option>
+                  ))}
+                </select>
+                {formErrors.Id_bail && <p className="mt-1 text-xs text-rose-600 font-medium">{formErrors.Id_bail}</p>}
+              </div>
+            </div>
+
+            <div className="flex gap-3 pt-6 border-t border-slate-100">
+              <button
+                type="submit"
+                className="flex-1 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 text-white px-6 py-3 rounded-xl transition-all font-bold text-xs flex items-center justify-center gap-2 shadow-lg shadow-indigo-500/25"
+              >
+                <FaSave />
+                {isEdit ? 'Mettre à jour la Location' : 'Enregistrer la Location'}
+              </button>
+              <button
+                type="button"
+                onClick={handleCloseForm}
+                className="px-6 py-3 border border-slate-200 rounded-xl hover:bg-slate-50 transition-colors font-bold text-xs text-slate-700 flex items-center gap-2"
+              >
+                <FaTimes />
+                Annuler
+              </button>
+            </div>
+          </form>
+        </motion.div>
+      </div>
+    </AnimatePresence>
   );
 
   return (
-    <div className="space-y-6 animate-fade-in">
-      {/* Messages */}
-      {successMessage && (
-        <div className="p-4 bg-green-50 border border-green-200 rounded-lg text-green-700 flex items-center gap-3 animate-fade-in">
-          <span className="text-xl">✅</span>
-          {successMessage}
-        </div>
-      )}
-
-      {error && (
-        <div className="p-4 bg-red-50 border border-red-200 rounded-lg text-red-700 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <span className="text-xl">❌</span>
-            {error}
-          </div>
-          <button
-            onClick={() => setError(null)}
-            className="text-red-500 hover:text-red-700"
+    <motion.div 
+      initial={{ opacity: 0, y: 15 }}
+      animate={{ opacity: 1, y: 0 }}
+      className="p-4 sm:p-6 lg:p-8 space-y-6 bg-slate-50/50 min-h-screen"
+    >
+      {/* Toast Messages */}
+      <AnimatePresence>
+        {successMessage && (
+          <motion.div 
+            initial={{ opacity: 0, y: -10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -10 }}
+            className="p-4 bg-emerald-50 border border-emerald-200/80 rounded-2xl text-emerald-800 flex items-center justify-between shadow-sm"
           >
-            <FaTimes />
-          </button>
-        </div>
-      )}
+            <div className="flex items-center gap-3 text-xs font-bold">
+              <FaCheckCircle className="text-emerald-500 text-base" />
+              {successMessage}
+            </div>
+          </motion.div>
+        )}
 
-      {/* En-tête */}
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+        {error && (
+          <motion.div 
+            initial={{ opacity: 0, y: -10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -10 }}
+            className="p-4 bg-rose-50 border border-rose-200/80 rounded-2xl text-rose-800 flex items-center justify-between shadow-sm"
+          >
+            <div className="flex items-center gap-3 text-xs font-bold">
+              <span className="text-base">⚠️</span>
+              {error}
+            </div>
+            <button onClick={() => setError(null)} className="text-rose-500 hover:text-rose-700">
+              <FaTimes />
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Header section */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white/80 backdrop-blur-xl p-6 rounded-3xl border border-slate-200/80 shadow-sm">
         <div>
-          <h1 className="text-2xl md:text-3xl font-bold text-[#2c3e50] flex items-center gap-3">
-            <FaFileAlt className="text-blue-600" />
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 text-[11px] font-bold border border-indigo-100 mb-2">
+            <FaFileAlt className="text-indigo-500 text-xs" />
+            Gestion des Contrats & Espaces
+          </div>
+          <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight">
             Locations
           </h1>
-          <p className="text-gray-500 mt-1">Gestion des locations</p>
+          <p className="text-xs text-slate-500 mt-1 font-medium">
+            Supervisez et créez les contrats de location pour les espaces FCE.
+          </p>
         </div>
-        <div className="flex gap-3">
+
+        <div className="flex items-center gap-3">
           <button
             onClick={fetchLocations}
-            className="px-4 py-2.5 bg-gray-100 hover:bg-gray-200 rounded-lg transition-colors flex items-center gap-2 text-gray-700"
+            className="px-4 py-2.5 bg-slate-100 hover:bg-slate-200/80 rounded-xl transition-all flex items-center gap-2 text-xs font-bold text-slate-700 border border-slate-200/60"
           >
-            <FaSync className={loading ? 'animate-spin' : ''} />
+            <FaSync className={`text-xs ${loading ? 'animate-spin' : ''}`} />
             Actualiser
           </button>
+
           <button
             onClick={handleAddNew}
-            className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors flex items-center gap-2 text-white font-medium shadow-sm hover:shadow-md"
+            className="px-5 py-2.5 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 text-white rounded-xl transition-all flex items-center gap-2 text-xs font-bold shadow-lg shadow-indigo-500/25 hover:scale-102 active:scale-98"
           >
-            <FaPlus size={14} />
+            <FaPlus size={12} />
             Nouvelle location
           </button>
         </div>
       </div>
 
-      {/* Barre de recherche */}
-      <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100">
-        <div className="relative">
-          <FaSearch className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
+      {/* Modern KPI Stats Cards */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+        <motion.div 
+          whileHover={{ y: -3 }}
+          className="bg-white/80 backdrop-blur-xl p-5 rounded-2xl border border-slate-200/80 shadow-sm"
+        >
+          <div className="flex items-center justify-between text-slate-500 mb-2">
+            <span className="text-xs font-bold uppercase tracking-wider">Total Locations</span>
+            <span className="p-2 rounded-xl bg-blue-50 text-blue-600"><FaBuilding size={14} /></span>
+          </div>
+          <p className="text-2xl font-extrabold text-slate-900">{locations.length}</p>
+        </motion.div>
+
+        <motion.div 
+          whileHover={{ y: -3 }}
+          className="bg-white/80 backdrop-blur-xl p-5 rounded-2xl border border-slate-200/80 shadow-sm"
+        >
+          <div className="flex items-center justify-between text-slate-500 mb-2">
+            <span className="text-xs font-bold uppercase tracking-wider">Résultats</span>
+            <span className="p-2 rounded-xl bg-indigo-50 text-indigo-600"><FaFilter size={14} /></span>
+          </div>
+          <p className="text-2xl font-extrabold text-indigo-600">{filteredLocations.length}</p>
+        </motion.div>
+
+        <motion.div 
+          whileHover={{ y: -3 }}
+          className="bg-white/80 backdrop-blur-xl p-5 rounded-2xl border border-slate-200/80 shadow-sm"
+        >
+          <div className="flex items-center justify-between text-slate-500 mb-2">
+            <span className="text-xs font-bold uppercase tracking-wider">Vendues</span>
+            <span className="p-2 rounded-xl bg-emerald-50 text-emerald-600"><FaCheckCircle size={14} /></span>
+          </div>
+          <p className="text-2xl font-extrabold text-emerald-600">
+            {locations.filter(l => l.Statut === 'Vendu').length}
+          </p>
+        </motion.div>
+
+        <motion.div 
+          whileHover={{ y: -3 }}
+          className="bg-white/80 backdrop-blur-xl p-5 rounded-2xl border border-slate-200/80 shadow-sm"
+        >
+          <div className="flex items-center justify-between text-slate-500 mb-2">
+            <span className="text-xs font-bold uppercase tracking-wider">Acompte Versé</span>
+            <span className="p-2 rounded-xl bg-amber-50 text-amber-600"><FaClock size={14} /></span>
+          </div>
+          <p className="text-2xl font-extrabold text-amber-600">
+            {locations.filter(l => l.Statut === 'Acompte versé').length}
+          </p>
+        </motion.div>
+      </div>
+
+      {/* Search & Filter Bar */}
+      <div className="bg-white/80 backdrop-blur-xl p-4 rounded-2xl border border-slate-200/80 shadow-sm flex flex-col md:flex-row gap-3 justify-between items-center">
+        <div className="relative w-full md:w-96">
+          <FaSearch className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 text-xs" />
           <input
             type="text"
-            placeholder="Rechercher par type, objet ou lieu..."
+            placeholder="Rechercher par type, objet, lieu, ID..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-11 pr-4 py-3 border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all"
+            className="w-full pl-10 pr-9 py-2.5 bg-slate-50 border border-slate-200/80 rounded-xl text-xs font-medium focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all"
           />
           {searchTerm && (
             <button
               onClick={() => setSearchTerm('')}
-              className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
             >
-              <FaTimes size={14} />
+              <FaTimes size={12} />
             </button>
           )}
         </div>
-      </div>
 
-      {/* Statistiques rapides */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100">
-          <p className="text-sm text-gray-500">Total locations</p>
-          <p className="text-2xl font-bold text-[#2c3e50]">{filteredLocations.length}</p>
-        </div>
-        <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100">
-          <p className="text-sm text-gray-500">Résultats trouvés</p>
-          <p className="text-2xl font-bold text-blue-600">{filteredLocations.length}</p>
-        </div>
-        <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100">
-          <p className="text-sm text-gray-500">Vendues</p>
-          <p className="text-2xl font-bold text-green-600">
-            {filteredLocations.filter(l => l.Statut === 'Vendu').length}
-          </p>
-        </div>
-        <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100">
-          <p className="text-sm text-gray-500">Acompte versé</p>
-          <p className="text-2xl font-bold text-blue-600">
-            {filteredLocations.filter(l => l.Statut === 'Acompte versé').length}
-          </p>
+        {/* Status Filter Pills */}
+        <div className="flex items-center gap-1.5 overflow-x-auto w-full md:w-auto">
+          {['Tous', 'Acompte versé', 'Vendu'].map((st) => (
+            <button
+              key={st}
+              onClick={() => setSelectedStatus(st)}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
+                selectedStatus === st
+                  ? 'bg-indigo-600 text-white shadow-sm shadow-indigo-500/30'
+                  : 'bg-slate-100 text-slate-600 hover:bg-slate-200/60'
+              }`}
+            >
+              {st}
+            </button>
+          ))}
         </div>
       </div>
 
-      {/* Tableau */}
-      {loading ? (
-        <div className="bg-white rounded-xl shadow-sm border border-gray-100 p-8">
-          <div className="space-y-4">
-            {[...Array(4)].map((_, i) => (
-              <div key={i} className="h-14 bg-gray-100 rounded-lg animate-pulse"></div>
+      {/* Table Section */}
+      <div className="bg-white/80 backdrop-blur-xl rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+        {loading ? (
+          <div className="p-8 space-y-3">
+            {[...Array(5)].map((_, i) => (
+              <div key={i} className="h-14 bg-slate-100/70 rounded-xl animate-pulse"></div>
             ))}
           </div>
-        </div>
-      ) : (
-        renderTable()
-      )}
+        ) : filteredLocations.length === 0 ? (
+          <div className="text-center py-16">
+            <FaFileAlt className="text-4xl text-slate-300 mx-auto mb-3" />
+            <p className="text-sm font-bold text-slate-700">Aucune location trouvée</p>
+            <p className="text-xs text-slate-400 mt-1">Essayez de modifier votre recherche ou vos filtres.</p>
+            {(searchTerm || selectedStatus !== 'Tous') && (
+              <button
+                onClick={() => { setSearchTerm(''); setSelectedStatus('Tous'); }}
+                className="mt-3 text-xs font-bold text-indigo-600 hover:underline"
+              >
+                Réinitialiser la recherche
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs border-separate border-spacing-y-1.5 px-4 py-2">
+              <thead>
+                <tr className="text-slate-400 font-semibold uppercase tracking-wider text-[10px]">
+                  <th className="px-3 pb-2">ID LOCATION</th>
+                  <th className="px-3 pb-2">N° FACTURE</th>
+                  <th className="px-3 pb-2">TYPE & OBJET</th>
+                  <th className="px-3 pb-2">LIEU</th>
+                  <th className="px-3 pb-2">PÉRIODE</th>
+                  <th className="px-3 pb-2">MONTANT</th>
+                  <th className="px-3 pb-2">STATUT</th>
+                  <th className="px-3 pb-2 text-right">ACTIONS</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredLocations.map((loc, idx) => (
+                  <motion.tr
+                    key={loc.Id_loc}
+                    initial={{ opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ delay: 0.04 * (idx + 1) }}
+                    className="bg-slate-50/60 hover:bg-indigo-50/40 rounded-xl transition-colors group"
+                  >
+                    <td className="px-3 py-3 rounded-l-xl font-mono font-bold text-indigo-950">
+                      <span className="px-2.5 py-1 bg-white border border-indigo-100 rounded-lg text-[11px] shadow-2xs">
+                        {loc.Id_loc}
+                      </span>
+                    </td>
 
-      {/* Modal du formulaire */}
+                    <td className="px-3 py-3 font-mono text-slate-600">
+                      {loc.Id_fact ? (
+                        <span className="bg-slate-200/50 px-2 py-0.5 rounded text-[11px]">
+                          {loc.Id_fact}
+                        </span>
+                      ) : (
+                        <span className="text-slate-400">N/A</span>
+                      )}
+                    </td>
+
+                    <td className="px-3 py-3">
+                      <div className="font-bold text-slate-800 flex items-center gap-1.5">
+                        <FaTag className="text-indigo-400 text-[10px]" />
+                        {loc.Type || 'Standard'}
+                      </div>
+                      <p className="text-[11px] text-slate-500 truncate max-w-[160px]">
+                        {loc.Objet || 'N/A'}
+                      </p>
+                    </td>
+
+                    <td className="px-3 py-3 text-slate-600 font-medium max-w-[140px] truncate">
+                      <div className="flex items-center gap-1">
+                        <FaMapMarkerAlt className="text-slate-400 text-[10px]" />
+                        {loc.Place || 'N/A'}
+                      </div>
+                    </td>
+
+                    <td className="px-3 py-3 text-slate-600">
+                      <div className="flex items-center gap-1 text-[11px] font-medium">
+                        <FaCalendarAlt className="text-slate-400 text-[10px]" />
+                        {formatDate(loc.Date_deb)}
+                      </div>
+                      <p className="text-[10px] text-slate-400">Fin: {formatDate(loc.Date_fin)}</p>
+                    </td>
+
+                    <td className="px-3 py-3 font-extrabold text-slate-900 text-xs">
+                      {loc.Montant ? `${loc.Montant.toLocaleString('fr-FR')} Ar` : '0 Ar'}
+                    </td>
+
+                    <td className="px-3 py-3">
+                      {getStatusBadge(loc.Statut)}
+                    </td>
+
+                    <td className="px-3 py-3 text-right rounded-r-xl">
+                      <div className="flex items-center justify-end gap-1.5">
+                        <button
+                          onClick={() => handleEdit(loc)}
+                          className="p-2 text-amber-600 hover:bg-amber-50 rounded-lg transition-colors border border-amber-100/60 bg-white"
+                          title="Modifier"
+                        >
+                          <FaEdit size={12} />
+                        </button>
+                        <button
+                          onClick={() => handleDelete(loc.Id_loc)}
+                          className="p-2 text-rose-600 hover:bg-rose-50 rounded-lg transition-colors border border-rose-100/60 bg-white"
+                          title="Supprimer"
+                        >
+                          <FaTrash size={12} />
+                        </button>
+                        <button
+                          onClick={() => handleFacturer(loc)}
+                          className="p-2 text-indigo-600 hover:bg-indigo-50 rounded-lg transition-colors border border-indigo-100/60 bg-white"
+                          title="Facturer"
+                        >
+                          <FaFileInvoice size={12} />
+                        </button>
+                        <button
+                          onClick={() => {
+                            const encodedId = encodeURIComponent(loc.Id_loc);
+                            router.push(`/locations/contrat/${encodedId}` as any);
+                          }}
+                          className="p-2 text-purple-600 hover:bg-purple-50 rounded-lg transition-colors border border-purple-100/60 bg-white"
+                          title="Imprimer le contrat"
+                        >
+                          <FaPrint size={12} />
+                        </button>
+                      </div>
+                    </td>
+                  </motion.tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {/* Modal */}
       {isFormOpen && renderForm()}
-    </div>
+    </motion.div>
   );
 }

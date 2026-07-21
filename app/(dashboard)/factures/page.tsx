@@ -1,8 +1,9 @@
 // app/(dashboard)/factures/page.tsx
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { motion, AnimatePresence } from 'framer-motion';
 import { 
   FaFileInvoice, 
   FaArrowLeft, 
@@ -14,7 +15,12 @@ import {
   FaInfoCircle,
   FaReceipt,
   FaList,
-  FaSync
+  FaSync,
+  FaCheckCircle,
+  FaBuilding,
+  FaUserTie,
+  FaCalendarAlt,
+  FaCoins
 } from 'react-icons/fa';
 
 interface LocationInfo {
@@ -76,7 +82,7 @@ const moisOptions = [
 const statutOptions = ['Payé', 'Impayé', 'Partiellement payé'];
 const factureIdPattern = /^[A-Za-z0-9-]{1,10}$/;
 
-export default function FacturesPage() {
+function FacturesContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const locationId = searchParams.get('locationId');
@@ -134,7 +140,6 @@ export default function FacturesPage() {
   }, [locationId]);
 
   useEffect(() => {
-    // Mettre à jour l'ID de facture généré automatiquement
     if (!formData.Id_fact && !isEdit) {
       setFormData(prev => ({
         ...prev,
@@ -145,10 +150,7 @@ export default function FacturesPage() {
 
   const fetchLocation = async () => {
     try {
-      // ⚠️ IMPORTANT: Encoder l'ID pour l'URL
       const encodedId = encodeURIComponent(locationId || '');
-      console.log('🔍 Chargement de la location avec ID encodé:', encodedId);
-      
       const response = await fetch(`/api/factures/location/${encodedId}`);
       
       if (!response.ok) {
@@ -157,19 +159,16 @@ export default function FacturesPage() {
       }
       
       const data = await response.json();
-      console.log('✅ Location chargée:', data);
-      
       setLocation(data);
       
-      // Mettre à jour le formulaire avec les données de la location
       const hasExistingFacture = Boolean(data.Id_fact);
       setFormData(prev => ({
         ...prev,
         Id_loc: data.Id_loc,
         Montant_avance: data.Montant_avance || 0,
         Montant_reste: data.Montant_reste || data.Montant || 0,
-        Date_emission: data.Date_emission || '',
-        Date_echeance: data.Date_echeance || '',
+        Date_emission: data.Date_emission ? data.Date_emission.split('T')[0] : '',
+        Date_echeance: data.Date_echeance ? data.Date_echeance.split('T')[0] : '',
         Depart: data.Depart || '',
         Destination: data.Destination || '',
         Code_gare: data.Code_gare || '',
@@ -187,7 +186,6 @@ export default function FacturesPage() {
         Id_fact: data.Id_fact || generateFactureId()
       }));
 
-      // Si une facture existe déjà pour cette location, on passe en mode édition
       setIsEdit(hasExistingFacture);
       setOriginalFactureId(hasExistingFacture ? data.Id_fact : null);
     } catch (err) {
@@ -198,10 +196,7 @@ export default function FacturesPage() {
 
   const fetchFactures = async () => {
     try {
-      // ⚠️ IMPORTANT: Encoder l'ID pour l'URL
       const encodedId = encodeURIComponent(locationId || '');
-      console.log('🔍 Chargement des factures avec ID encodé:', encodedId);
-      
       const response = await fetch(`/api/factures?locationId=${encodedId}`);
       
       if (!response.ok) {
@@ -209,8 +204,7 @@ export default function FacturesPage() {
       }
       
       const data = await response.json();
-      console.log('✅ Factures chargées:', data);
-      setFactures(data);
+      setFactures(Array.isArray(data) ? data : []);
     } catch (err) {
       console.error('❌ Erreur fetchFactures:', err);
       setError(err instanceof Error ? err.message : 'Une erreur est survenue');
@@ -248,31 +242,26 @@ export default function FacturesPage() {
     }
   };
 
-  // Soumission du formulaire
-// app/(dashboard)/factures/page.tsx - Modifier handleSubmit
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    setError(null);
 
-const handleSubmit = async (e: React.FormEvent) => {
-  e.preventDefault();
-  setSaving(true);
-  setError(null);
+    try {
+      const wasEditing = isEdit || Boolean(originalFactureId);
 
-  try {
-    const wasEditing = isEdit || Boolean(originalFactureId);
+      if (!formData.Id_fact) {
+        setError('Le numéro de facture est requis');
+        setSaving(false);
+        return;
+      }
 
-    // Vérifier que l'ID de facture est présent
-    if (!formData.Id_fact) {
-      setError('Le numéro de facture est requis');
-      setSaving(false);
-      return;
-    }
+      if (!factureIdPattern.test(formData.Id_fact)) {
+        setError("Le numéro de facture doit contenir 1 à 10 caractères alphanumériques ou tirets");
+        setSaving(false);
+        return;
+      }
 
-    if (!factureIdPattern.test(formData.Id_fact)) {
-      setError("Le numéro de facture doit contenir 1 à 10 caractères alphanumériques ou tirets");
-      setSaving(false);
-      return;
-    }
-
-    // Vérifier que l'ID location est présent
       if (!formData.Id_loc) {
         setError("L'ID de location est requis");
         setSaving(false);
@@ -297,87 +286,78 @@ const handleSubmit = async (e: React.FormEvent) => {
         return;
       }
 
-    const payload = {
-      ...formData,
-      isEdit,
-      originalId_fact: originalFactureId
-    };
+      const payload = {
+        ...formData,
+        isEdit,
+        originalId_fact: originalFactureId
+      };
 
-    console.log('📤 Envoi du payload:', JSON.stringify(payload, null, 2));
+      const response = await fetch('/api/factures', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
 
-    const response = await fetch('/api/factures', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload)
-    });
+      const responseText = await response.text();
+      let result: any = {};
 
-    // Lire la réponse
-    const responseText = await response.text();
-    let result: any = {};
-
-    if (responseText.trim()) {
-      try {
-        result = JSON.parse(responseText);
-      } catch {
-        result = { error: responseText };
+      if (responseText.trim()) {
+        try {
+          result = JSON.parse(responseText);
+        } catch {
+          result = { error: responseText };
+        }
       }
+
+      if (!response.ok) {
+        const errorMessage = result.error || result.details || 'Erreur lors de l\'enregistrement';
+        throw new Error(errorMessage);
+      }
+
+      setSuccessMessage(result.message || 'Facture enregistrée avec succès');
+      await fetchFactures();
+
+      if (wasEditing) {
+        setIsEdit(true);
+        setOriginalFactureId(result.data?.originalId_fact || originalFactureId);
+        setFormData(prev => ({
+          ...prev,
+          Id_fact: result.data?.Id_fact || prev.Id_fact
+        }));
+      } else {
+        setIsEdit(false);
+        setOriginalFactureId(null);
+        const newId = generateFactureId();
+        setFormData(prev => ({
+          ...prev,
+          Id_fact: newId,
+          Date_emission: '',
+          Date_echeance: '',
+          Depart: '',
+          Destination: '',
+          Code_gare: '',
+          Exercice: new Date().getFullYear().toString(),
+          DM: '',
+          TVA_20: 0,
+          Mois: '',
+          Compte_A_Debuter: '',
+          Description: '',
+          Nom_Responsable_Patrimoine: '',
+          Statut_paiement: '',
+          Frais_banquaires: 0,
+          Adresse_preneur: location?.preneur_adresse || ''
+        }));
+      }
+
+      setTimeout(() => setSuccessMessage(null), 3000);
+    } catch (err) {
+      console.error('❌ Erreur handleSubmit:', err);
+      setError(err instanceof Error ? err.message : 'Une erreur est survenue');
+    } finally {
+      setSaving(false);
     }
-    console.log('📥 Réponse reçue:', result);
+  };
 
-    if (!response.ok) {
-      // Afficher le message d'erreur détaillé
-      const errorMessage = result.error || result.details || 'Erreur lors de l\'enregistrement';
-      console.error('❌ Erreur API:', result);
-      throw new Error(errorMessage);
-    }
-
-    setSuccessMessage(result.message);
-    await fetchFactures();
-
-    if (wasEditing) {
-      // Garder la facture en mode édition si elle existait déjà
-      setIsEdit(true);
-      setOriginalFactureId(result.data?.originalId_fact || originalFactureId);
-      setFormData(prev => ({
-        ...prev,
-        Id_fact: result.data?.Id_fact || prev.Id_fact
-      }));
-    } else {
-      // Réinitialiser le formulaire pour une nouvelle facture
-      setIsEdit(false);
-      setOriginalFactureId(null);
-      const newId = generateFactureId();
-      setFormData(prev => ({
-        ...prev,
-        Id_fact: newId,
-        Date_emission: '',
-        Date_echeance: '',
-        Depart: '',
-        Destination: '',
-        Code_gare: '',
-        Exercice: new Date().getFullYear().toString(),
-        DM: '',
-        TVA_20: 0,
-        Mois: '',
-        Compte_A_Debuter: '',
-        Description: '',
-        Nom_Responsable_Patrimoine: '',
-        Statut_paiement: '',
-        Frais_banquaires: 0,
-        Adresse_preneur: location?.preneur_adresse || ''
-      }));
-    }
-
-    setTimeout(() => setSuccessMessage(null), 3000);
-  } catch (err) {
-    console.error('❌ Erreur handleSubmit:', err);
-    setError(err instanceof Error ? err.message : 'Une erreur est survenue');
-  } finally {
-    setSaving(false);
-  }
-};
-
-  // Suppression d'une facture
   const handleDelete = async (id: string) => {
     if (!confirm('Êtes-vous sûr de vouloir supprimer cette facture ?')) return;
 
@@ -397,12 +377,14 @@ const handleSubmit = async (e: React.FormEvent) => {
     }
   };
 
-  // Modification d'une facture
   const handleEdit = (facture: Facture) => {
-    setFormData(facture);
+    setFormData({
+      ...facture,
+      Date_emission: facture.Date_emission ? facture.Date_emission.split('T')[0] : '',
+      Date_echeance: facture.Date_echeance ? facture.Date_echeance.split('T')[0] : ''
+    });
     setIsEdit(true);
     setOriginalFactureId(facture.Id_fact);
-    // Scroll vers le formulaire
     document.getElementById('form-section')?.scrollIntoView({ behavior: 'smooth' });
   };
 
@@ -410,12 +392,23 @@ const handleSubmit = async (e: React.FormEvent) => {
     router.push(`/factures/impression/${encodeURIComponent(factureId)}` as any);
   };
 
+  const formatDate = (dateStr?: string) => {
+    if (!dateStr) return 'N/A';
+    try {
+      const d = new Date(dateStr);
+      if (isNaN(d.getTime())) return dateStr;
+      return d.toLocaleDateString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric' });
+    } catch {
+      return dateStr;
+    }
+  };
+
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50">
-        <div className="text-center">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mx-auto"></div>
-          <p className="mt-4 text-gray-600">Chargement...</p>
+      <div className="min-h-screen flex items-center justify-center bg-slate-50">
+        <div className="text-center space-y-3">
+          <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-indigo-600 mx-auto"></div>
+          <p className="text-xs font-semibold text-slate-500">Chargement de la facture...</p>
         </div>
       </div>
     );
@@ -423,15 +416,16 @@ const handleSubmit = async (e: React.FormEvent) => {
 
   if (!locationId || !location) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50 p-4">
-        <div className="bg-white rounded-lg shadow-lg p-8 max-w-md w-full text-center">
-          <div className="text-red-500 text-5xl mb-4">⚠️</div>
-          <h2 className="text-xl font-bold text-gray-800 mb-2">Erreur</h2>
-          <p className="text-gray-600">{error || 'Aucune location sélectionnée'}</p>
-          <p className="text-gray-400 text-sm mt-1">ID: {locationId}</p>
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 p-4">
+        <div className="bg-white rounded-3xl shadow-xl p-8 max-w-md w-full text-center border border-slate-100 space-y-4">
+          <div className="w-16 h-16 bg-rose-50 text-rose-500 rounded-2xl flex items-center justify-center mx-auto text-2xl font-bold">
+            ⚠️
+          </div>
+          <h2 className="text-lg font-bold text-slate-800">Location introuvable</h2>
+          <p className="text-xs text-slate-500">{error || 'Aucune location sélectionnée'}</p>
           <button
             onClick={() => router.push('/locations')}
-            className="mt-6 px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
+            className="w-full py-3 bg-indigo-600 text-white rounded-xl text-xs font-bold hover:bg-indigo-700 transition-colors shadow-lg shadow-indigo-500/25"
           >
             Retour aux locations
           </button>
@@ -441,499 +435,552 @@ const handleSubmit = async (e: React.FormEvent) => {
   }
 
   return (
-    <div className="min-h-screen bg-gray-100 py-8">
-      <div className="max-w-7xl mx-auto px-4">
-        {/* En-tête */}
-        <div className="flex justify-between items-center mb-6">
-          <h1 className="text-2xl font-bold text-[#2c3e50] flex items-center gap-3">
-            <FaFileInvoice className="text-blue-600" />
-            Formulaire de Facturation
-          </h1>
-          <button
-            onClick={() => router.push('/locations')}
-            className="flex items-center gap-2 px-5 py-2.5 bg-gray-600 text-white rounded-lg hover:bg-gray-700 transition-colors"
-          >
-            <FaArrowLeft />
-            Retour aux locations
-          </button>
-        </div>
-
-        {/* Messages */}
+    <motion.div 
+      initial={{ opacity: 0, y: 15 }}
+      animate={{ opacity: 1, y: 0 }}
+      className="p-4 sm:p-6 lg:p-8 space-y-6 bg-slate-50/50 min-h-screen"
+    >
+      {/* Toast Feedback */}
+      <AnimatePresence>
         {successMessage && (
-          <div className="p-4 bg-green-50 border border-green-200 rounded-lg text-green-700 flex items-center gap-3 mb-4 animate-fade-in">
-            <span className="text-xl">✅</span>
+          <motion.div
+            initial={{ opacity: 0, y: -10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -10 }}
+            className="p-4 bg-emerald-50 border border-emerald-200/80 rounded-2xl text-emerald-800 flex items-center gap-3 text-xs font-bold shadow-sm"
+          >
+            <FaCheckCircle className="text-emerald-500 text-base" />
             {successMessage}
-          </div>
+          </motion.div>
         )}
 
         {error && (
-          <div className="p-4 bg-red-50 border border-red-200 rounded-lg text-red-700 flex items-center justify-between mb-4">
+          <motion.div
+            initial={{ opacity: 0, y: -10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -10 }}
+            className="p-4 bg-rose-50 border border-rose-200/80 rounded-2xl text-rose-800 flex items-center justify-between text-xs font-bold shadow-sm"
+          >
             <div className="flex items-center gap-3">
-              <span className="text-xl">❌</span>
+              <span className="text-base">⚠️</span>
               {error}
             </div>
-            <button onClick={() => setError(null)} className="text-red-500 hover:text-red-700">
+            <button onClick={() => setError(null)} className="text-rose-500 hover:text-rose-700">
               <FaTimes />
             </button>
-          </div>
+          </motion.div>
         )}
+      </AnimatePresence>
 
-        <div className={`mb-4 p-3 rounded-lg border flex items-center gap-3 ${
+      {/* Hero Header Banner */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white/80 backdrop-blur-xl p-6 rounded-3xl border border-slate-200/80 shadow-sm">
+        <div>
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-50 text-blue-700 text-[11px] font-bold border border-blue-100 mb-2">
+            <FaFileInvoice className="text-blue-500 text-xs" />
+            Facturation & Paiements
+          </div>
+          <h1 className="text-2xl font-extrabold text-slate-900 tracking-tight">
+            Formulaire de Facturation
+          </h1>
+          <p className="text-xs text-slate-500 mt-1 font-medium">
+            Génération et mise à jour de la facture pour la location <span className="font-mono font-bold text-indigo-600">{location.Id_loc}</span>.
+          </p>
+        </div>
+
+        <button
+          onClick={() => router.push('/locations')}
+          className="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl transition-all flex items-center gap-2 text-xs font-bold shadow-lg shadow-slate-900/25 hover:scale-102 active:scale-98"
+        >
+          <FaArrowLeft size={12} />
+          Retour aux locations
+        </button>
+      </div>
+
+      {/* Mode Status Pill */}
+      <motion.div 
+        initial={{ opacity: 0, x: -10 }}
+        animate={{ opacity: 1, x: 0 }}
+        className={`p-4 rounded-2xl border flex items-center gap-3 shadow-2xs ${
           isEdit
-            ? 'bg-amber-50 border-amber-200 text-amber-800'
-            : 'bg-blue-50 border-blue-200 text-blue-800'
-        }`}>
-          <span className="text-lg">
-            {isEdit ? '📝' : '✨'}
+            ? 'bg-amber-50/80 border-amber-200 text-amber-900'
+            : 'bg-indigo-50/80 border-indigo-200 text-indigo-900'
+        }`}
+      >
+        <span className="p-2 rounded-xl bg-white shadow-2xs text-base">
+          {isEdit ? '📝' : '✨'}
+        </span>
+        <div>
+          <p className="text-xs font-extrabold">
+            {isEdit ? 'Mode Modification' : 'Mode Création'}
+          </p>
+          <p className="text-[11px] text-slate-600 font-medium">
+            {isEdit
+              ? `Une facture existante (${formData.Id_fact}) est chargée pour cette location.`
+              : 'Aucune facture liée. Vous pouvez remplir les champs ci-dessous pour générer la facture.'}
+          </p>
+        </div>
+      </motion.div>
+
+      {/* Location Info Summary Card */}
+      <div className="bg-white/80 backdrop-blur-xl rounded-3xl border border-slate-200/80 p-6 shadow-sm space-y-4">
+        <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+          <h2 className="text-sm font-bold text-slate-800 flex items-center gap-2">
+            <span className="p-2 rounded-lg bg-indigo-50 text-indigo-600">
+              <FaInfoCircle className="text-xs" />
+            </span>
+            Informations de la Location Associée
+          </h2>
+          <span className="font-mono text-xs font-bold text-indigo-700 bg-indigo-50 border border-indigo-100 px-3 py-1 rounded-xl">
+            {location.Id_loc}
           </span>
-          <div>
-            <p className="font-medium">
-              {isEdit ? 'Mode modification' : 'Mode création'}
-            </p>
-            <p className="text-sm opacity-90">
-              {isEdit
-                ? 'Une facture existante est chargée pour cette location.'
-                : 'Aucune facture liée détectée. Vous pouvez créer une nouvelle facture.'}
-            </p>
-          </div>
         </div>
 
-        {/* Informations de la location */}
-        <div className="bg-white rounded-lg shadow-sm border border-gray-100 mb-6">
-          <div className="p-4 border-b border-gray-200 bg-gray-50 rounded-t-lg">
-            <h2 className="text-lg font-semibold text-[#2c3e50] flex items-center gap-2">
-              <FaInfoCircle className="text-blue-600" />
-              Informations de la Location
-            </h2>
+        <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-4 text-xs">
+          <div className="p-3 bg-slate-50/60 rounded-xl border border-slate-100">
+            <p className="text-[10px] font-bold text-slate-400 uppercase">Locataire</p>
+            <p className="font-bold text-slate-800 truncate mt-1">{location.preneur_nom || 'N/A'}</p>
           </div>
-          <div className="p-4">
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div>
-                <label className="text-sm text-gray-500">ID Location</label>
-                <p className="font-medium">{location.Id_loc}</p>
-              </div>
-              <div>
-                <label className="text-sm text-gray-500">Locataire</label>
-                <p className="font-medium">{location.preneur_nom || 'N/A'}</p>
-              </div>
-              <div>
-                <label className="text-sm text-gray-500">Bailleur</label>
-                <p className="font-medium">{location.bailleur_nom || 'N/A'}</p>
-              </div>
-              <div>
-                <label className="text-sm text-gray-500">Objet</label>
-                <p className="font-medium">{location.Objet || 'N/A'}</p>
-              </div>
-              <div>
-                <label className="text-sm text-gray-500">Montant Total</label>
-                <p className="font-medium text-blue-600">{location.Montant.toLocaleString()} Ar</p>
-              </div>
-              <div>
-                <label className="text-sm text-gray-500">Montant Avance</label>
-                <p className="font-medium text-green-600">{location.Montant_avance?.toLocaleString() || '0'} Ar</p>
-              </div>
-              <div>
-                <label className="text-sm text-gray-500">Montant Reste</label>
-                <p className="font-medium text-orange-600">{location.Montant_reste?.toLocaleString() || '0'} Ar</p>
-              </div>
-            </div>
+
+          <div className="p-3 bg-slate-50/60 rounded-xl border border-slate-100">
+            <p className="text-[10px] font-bold text-slate-400 uppercase">Bailleur</p>
+            <p className="font-bold text-slate-800 truncate mt-1">{location.bailleur_nom || 'N/A'}</p>
           </div>
-        </div>
 
-        {/* Formulaire de facturation */}
-        <div id="form-section" className="bg-white rounded-lg shadow-sm border border-gray-100 mb-6">
-          <div className="p-4 border-b border-gray-200 bg-gray-50 rounded-t-lg">
-            <h2 className="text-lg font-semibold text-[#2c3e50] flex items-center gap-2">
-              <FaReceipt className="text-blue-600" />
-              {isEdit ? 'Modifier la Facture' : 'Informations de Facturation'}
-            </h2>
+          <div className="p-3 bg-slate-50/60 rounded-xl border border-slate-100">
+            <p className="text-[10px] font-bold text-slate-400 uppercase">Objet</p>
+            <p className="font-bold text-slate-800 truncate mt-1">{location.Objet || 'N/A'}</p>
           </div>
-          <form onSubmit={handleSubmit} className="p-4">
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {/* Numéro de Facture */}
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Numéro de Facture *
-                </label>
-                <input
-                  type="text"
-                  value={formData.Id_fact}
-                  onChange={(e) => setFormData({ ...formData, Id_fact: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  required
-                />
-              </div>
 
-              {/* Date d'émission */}
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Date d'émission *
-                </label>
-                <input
-                  type="date"
-                  value={formData.Date_emission || ''}
-                  onChange={(e) => handleDateEmissionChange(e.target.value)}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  required
-                />
-              </div>
-
-              {/* Date d'échéance */}
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Date d'échéance
-                </label>
-                <input
-                  type="date"
-                  value={formData.Date_echeance || ''}
-                  onChange={(e) => setFormData({ ...formData, Date_echeance: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-
-              {/* Départ */}
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Départ
-                </label>
-                <input
-                  type="text"
-                  value={formData.Depart || ''}
-                  onChange={(e) => setFormData({ ...formData, Depart: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  placeholder="Lieu de départ"
-                />
-              </div>
-
-              {/* Destination */}
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Destination
-                </label>
-                <input
-                  type="text"
-                  value={formData.Destination || ''}
-                  onChange={(e) => setFormData({ ...formData, Destination: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  placeholder="Lieu de destination"
-                />
-              </div>
-
-              {/* Code Gare */}
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Code Gare
-                </label>
-                <input
-                  type="text"
-                  value={formData.Code_gare || ''}
-                  onChange={(e) => setFormData({ ...formData, Code_gare: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  placeholder="Code de la gare"
-                />
-              </div>
-
-              {/* Exercice */}
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Exercice *
-                </label>
-                <input
-                  type="text"
-                  value={formData.Exercice || new Date().getFullYear().toString()}
-                  onChange={(e) => setFormData({ ...formData, Exercice: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  required
-                  placeholder="Année de l'exercice"
-                />
-              </div>
-
-              {/* DM */}
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  DM
-                </label>
-                <input
-                  type="text"
-                  value={formData.DM || ''}
-                  onChange={(e) => setFormData({ ...formData, DM: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  placeholder="DM"
-                />
-              </div>
-
-              {/* TVA 20% */}
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  TVA 20%
-                </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  value={formData.TVA_20 || 0}
-                  onChange={(e) => setFormData({ ...formData, TVA_20: parseFloat(e.target.value) || 0 })}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  placeholder="0.00"
-                />
-              </div>
-
-              {/* Mois */}
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Mois *
-                </label>
-                <select
-                  value={formData.Mois || ''}
-                  onChange={(e) => setFormData({ ...formData, Mois: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  required
-                >
-                  <option value="">Sélectionner un mois</option>
-                  {moisOptions.map(m => (
-                    <option key={m} value={m}>{m}</option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Compte à Débuter */}
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Compte à Débuter
-                </label>
-                <input
-                  type="text"
-                  value={formData.Compte_A_Debuter || ''}
-                  onChange={(e) => setFormData({ ...formData, Compte_A_Debuter: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  placeholder="Numéro de compte"
-                />
-              </div>
-
-              {/* Description */}
-              <div className="md:col-span-2">
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Description
-                </label>
-                <textarea
-                  value={formData.Description || ''}
-                  onChange={(e) => setFormData({ ...formData, Description: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 resize-none"
-                  rows={2}
-                  placeholder="Description de la prestation"
-                />
-              </div>
-
-              {/* Nom Responsable Patrimoine */}
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Nom Responsable Patrimoine
-                </label>
-                <input
-                  type="text"
-                  value={formData.Nom_Responsable_Patrimoine || ''}
-                  onChange={(e) => setFormData({ ...formData, Nom_Responsable_Patrimoine: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  placeholder="Nom du responsable"
-                />
-              </div>
-
-              {/* Montant Hors Taxe */}
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Montant Hors Taxe
-                </label>
-                <input
-                  type="number"
-                  value={formData.Montant_hors_taxe || 0}
-                  onChange={(e) => handleMontantHorsTaxeChange(e.target.value)}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  placeholder="0"
-                />
-              </div>
-
-              {/* Statut Paiement */}
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Statut Paiement *
-                </label>
-                <select
-                  value={formData.Statut_paiement || ''}
-                  onChange={(e) => setFormData({ ...formData, Statut_paiement: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  required
-                >
-                  <option value="">Sélectionner un statut</option>
-                  {statutOptions.map(s => (
-                    <option key={s} value={s}>{s}</option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Frais Banquaires */}
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Frais Banquaires
-                </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  value={formData.Frais_banquaires || 0}
-                  onChange={(e) => setFormData({ ...formData, Frais_banquaires: parseFloat(e.target.value) || 0 })}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  placeholder="0.00"
-                />
-              </div>
-
-              {/* Adresse du Preneur */}
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">
-                  Adresse du Preneur
-                </label>
-                <input
-                  type="text"
-                  value={formData.Adresse_preneur || ''}
-                  onChange={(e) => setFormData({ ...formData, Adresse_preneur: e.target.value })}
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
-                  placeholder="Adresse du preneur"
-                />
-              </div>
-            </div>
-
-            <input type="hidden" name="Id_loc" value={formData.Id_loc} />
-
-            {/* Boutons */}
-            <div className="flex gap-3 pt-6 mt-4 border-t border-gray-200">
-              <button
-                type="submit"
-                disabled={saving}
-                className="flex-1 bg-blue-600 text-white px-6 py-3 rounded-lg hover:bg-blue-700 transition-colors flex items-center justify-center gap-2 font-medium disabled:opacity-50"
-              >
-                <FaSave />
-                {saving ? 'Enregistrement...' : isEdit ? 'Mettre à jour la Facture' : 'Enregistrer la Facture'}
-              </button>
-              <button
-                type="button"
-                onClick={() => router.push('/locations')}
-                className="px-6 py-3 border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors flex items-center gap-2 font-medium"
-              >
-                <FaTimes />
-                Annuler
-              </button>
-            </div>
-          </form>
-        </div>
-
-        {/* Liste des factures */}
-        <div className="bg-white rounded-lg shadow-sm border border-gray-100">
-          <div className="p-4 border-b border-gray-200 bg-gray-50 rounded-t-lg flex justify-between items-center">
-            <h2 className="text-lg font-semibold text-[#2c3e50] flex items-center gap-2">
-              <FaList className="text-blue-600" />
-              Liste des Factures
-            </h2>
-            <button
-              onClick={fetchFactures}
-              className="text-gray-500 hover:text-gray-700 transition-colors"
-            >
-              <FaSync />
-            </button>
+          <div className="p-3 bg-indigo-50/50 rounded-xl border border-indigo-100/60">
+            <p className="text-[10px] font-bold text-indigo-400 uppercase">Montant Total</p>
+            <p className="font-extrabold text-indigo-700 mt-1">{location.Montant ? `${location.Montant.toLocaleString('fr-FR')} Ar` : '0 Ar'}</p>
           </div>
-          <div className="p-4">
-            {factures.length === 0 ? (
-              <div className="text-center py-8 text-gray-500">
-                <FaFileInvoice className="text-4xl mx-auto mb-3 text-gray-300" />
-                <p>Aucune facture enregistrée pour cette location.</p>
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead className="bg-gray-50">
-                    <tr className="text-left text-gray-500">
-                      <th className="px-4 py-3 font-semibold text-xs uppercase tracking-wider">N° Facture</th>
-                      <th className="px-4 py-3 font-semibold text-xs uppercase tracking-wider">ID Location</th>
-                      <th className="px-4 py-3 font-semibold text-xs uppercase tracking-wider">Date émission</th>
-                      <th className="px-4 py-3 font-semibold text-xs uppercase tracking-wider hidden md:table-cell">Date échéance</th>
-                      <th className="px-4 py-3 font-semibold text-xs uppercase tracking-wider hidden lg:table-cell">Départ</th>
-                      <th className="px-4 py-3 font-semibold text-xs uppercase tracking-wider hidden xl:table-cell">Destination</th>
-                      <th className="px-4 py-3 font-semibold text-xs uppercase tracking-wider hidden md:table-cell">Code Gare</th>
-                      <th className="px-4 py-3 font-semibold text-xs uppercase tracking-wider hidden lg:table-cell">Exercice</th>
-                      <th className="px-4 py-3 font-semibold text-xs uppercase tracking-wider hidden xl:table-cell">DM</th>
-                      <th className="px-4 py-3 font-semibold text-xs uppercase tracking-wider hidden xl:table-cell">TVA 20%</th>
-                      <th className="px-4 py-3 font-semibold text-xs uppercase tracking-wider hidden md:table-cell">Mois</th>
-                      <th className="px-4 py-3 font-semibold text-xs uppercase tracking-wider hidden xl:table-cell">Compte à Débuter</th>
-                      <th className="px-4 py-3 font-semibold text-xs uppercase tracking-wider hidden lg:table-cell">Montant HT (Ar)</th>
-                      <th className="px-4 py-3 font-semibold text-xs uppercase tracking-wider">Statut</th>
-                      <th className="px-4 py-3 font-semibold text-xs uppercase tracking-wider text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-100">
-                    {factures.map((facture) => (
-                      <tr key={facture.Id_fact} className="hover:bg-gray-50 transition-colors">
-                        <td className="px-4 py-3 font-medium text-[#2c3e50]">
-                          <span className="bg-blue-50 text-blue-700 px-2.5 py-1 rounded-lg text-xs font-mono">
-                            {facture.Id_fact}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3 text-gray-600">{facture.Id_loc}</td>
-                        <td className="px-4 py-3 text-gray-600">{facture.Date_emission || 'N/A'}</td>
-                        <td className="px-4 py-3 text-gray-600 hidden md:table-cell">{facture.Date_echeance || 'N/A'}</td>
-                        <td className="px-4 py-3 text-gray-600 hidden lg:table-cell">{facture.Depart || 'N/A'}</td>
-                        <td className="px-4 py-3 text-gray-600 hidden xl:table-cell">{facture.Destination || 'N/A'}</td>
-                        <td className="px-4 py-3 text-gray-600 hidden md:table-cell">{facture.Code_gare || 'N/A'}</td>
-                        <td className="px-4 py-3 text-gray-600 hidden lg:table-cell">{facture.Exercice || 'N/A'}</td>
-                        <td className="px-4 py-3 text-gray-600 hidden xl:table-cell">{facture.DM || 'N/A'}</td>
-                        {/*<td className="px-4 py-3 text-gray-600 hidden xl:table-cell">{facture.TVA_20?.toFixed(2) || '0.00'}</td>
-                        {/*Par ceci : */} 
-                        <td className="px-4 py-3 text-gray-600 hidden xl:table-cell">{facture.TVA_20 ? Number(facture.TVA_20).toFixed(2) : '0.00'}</td>
-                        <td className="px-4 py-3 text-gray-600 hidden md:table-cell">{facture.Mois || 'N/A'}</td>
-                        <td className="px-4 py-3 text-gray-600 hidden xl:table-cell">{facture.Compte_A_Debuter || 'N/A'}</td>
-                        <td className="px-4 py-3 text-gray-600 hidden lg:table-cell">
-                        {facture.Montant_hors_taxe ? Number(facture.Montant_hors_taxe).toLocaleString() : '0'} {/*autre similaire :  champs numériques qui pourraient être des chaînes */}
-                        </td>
-                        <td className="px-4 py-3">
-                          <span className={`px-2.5 py-1 rounded-full text-xs font-medium ${
-                            facture.Statut_paiement === 'Payé' 
-                              ? 'bg-green-100 text-green-800' 
-                              : facture.Statut_paiement === 'Impayé'
-                              ? 'bg-red-100 text-red-800'
-                              : 'bg-yellow-100 text-yellow-800'
-                          }`}>
-                            {facture.Statut_paiement || 'N/A'}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3 text-right">
-                          <div className="flex items-center justify-end gap-1">
-                            <button
-                              onClick={() => handleEdit(facture)}
-                              className="p-2 text-yellow-600 hover:bg-yellow-50 rounded-lg transition-colors"
-                              title="Modifier"
-                            >
-                              <FaEdit size={14} />
-                            </button>
-                            <button
-                              onClick={() => handleDelete(facture.Id_fact)}
-                              className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-                              title="Supprimer"
-                            >
-                              <FaTrash size={14} />
-                            </button>
-                            <button
-                              onClick={() => handlePrint(facture.Id_fact)}
-                              className="p-2 text-green-600 hover:bg-green-50 rounded-lg transition-colors"
-                              title="Imprimer"
-                            >
-                              <FaPrint size={14} />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
+
+          <div className="p-3 bg-emerald-50/50 rounded-xl border border-emerald-100/60">
+            <p className="text-[10px] font-bold text-emerald-500 uppercase">Montant Avance</p>
+            <p className="font-extrabold text-emerald-700 mt-1">{location.Montant_avance ? `${location.Montant_avance.toLocaleString('fr-FR')} Ar` : '0 Ar'}</p>
+          </div>
+
+          <div className="p-3 bg-amber-50/50 rounded-xl border border-amber-100/60">
+            <p className="text-[10px] font-bold text-amber-500 uppercase">Reste à Payé</p>
+            <p className="font-extrabold text-amber-700 mt-1">{location.Montant_reste ? `${location.Montant_reste.toLocaleString('fr-FR')} Ar` : '0 Ar'}</p>
           </div>
         </div>
       </div>
-    </div>
+
+      {/* Main Invoice Form Card */}
+      <div id="form-section" className="bg-white/80 backdrop-blur-xl rounded-3xl border border-slate-200/80 shadow-sm overflow-hidden">
+        <div className="p-6 border-b border-slate-100 flex items-center justify-between bg-white">
+          <div className="flex items-center gap-3">
+            <span className="p-2.5 rounded-xl bg-blue-50 text-blue-600">
+              <FaReceipt className="text-base" />
+            </span>
+            <div>
+              <h2 className="text-base font-bold text-slate-800">
+                {isEdit ? 'Modifier les Données de la Facture' : 'Remplir la Nouvelle Facture'}
+              </h2>
+              <p className="text-xs text-slate-500 font-medium">Saisissez les détails requis ci-dessous.</p>
+            </div>
+          </div>
+        </div>
+
+        <form onSubmit={handleSubmit} className="p-6 space-y-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+            {/* Numéro de Facture */}
+            <div>
+              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                Numéro de Facture *
+              </label>
+              <input
+                type="text"
+                value={formData.Id_fact}
+                onChange={(e) => setFormData({ ...formData, Id_fact: e.target.value })}
+                className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all font-mono text-xs font-bold text-indigo-900"
+                required
+              />
+            </div>
+
+            {/* Date d'émission */}
+            <div>
+              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                Date d'émission *
+              </label>
+              <input
+                type="date"
+                value={formData.Date_emission || ''}
+                onChange={(e) => handleDateEmissionChange(e.target.value)}
+                className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all text-xs"
+                required
+              />
+            </div>
+
+            {/* Date d'échéance */}
+            <div>
+              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                Date d'échéance
+              </label>
+              <input
+                type="date"
+                value={formData.Date_echeance || ''}
+                onChange={(e) => setFormData({ ...formData, Date_echeance: e.target.value })}
+                className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all text-xs"
+              />
+            </div>
+
+            {/* Départ */}
+            <div>
+              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                Départ
+              </label>
+              <input
+                type="text"
+                value={formData.Depart || ''}
+                onChange={(e) => setFormData({ ...formData, Depart: e.target.value })}
+                className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all text-xs"
+                placeholder="Ex: Fianarantsoa"
+              />
+            </div>
+
+            {/* Destination */}
+            <div>
+              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                Destination
+              </label>
+              <input
+                type="text"
+                value={formData.Destination || ''}
+                onChange={(e) => setFormData({ ...formData, Destination: e.target.value })}
+                className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all text-xs"
+                placeholder="Ex: Manakara"
+              />
+            </div>
+
+            {/* Code Gare */}
+            <div>
+              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                Code Gare
+              </label>
+              <input
+                type="text"
+                value={formData.Code_gare || ''}
+                onChange={(e) => setFormData({ ...formData, Code_gare: e.target.value })}
+                className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all text-xs"
+                placeholder="Ex: 480"
+              />
+            </div>
+
+            {/* Exercice */}
+            <div>
+              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                Exercice *
+              </label>
+              <input
+                type="text"
+                value={formData.Exercice || new Date().getFullYear().toString()}
+                onChange={(e) => setFormData({ ...formData, Exercice: e.target.value })}
+                className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all text-xs"
+                required
+              />
+            </div>
+
+            {/* DM */}
+            <div>
+              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                DM
+              </label>
+              <input
+                type="text"
+                value={formData.DM || ''}
+                onChange={(e) => setFormData({ ...formData, DM: e.target.value })}
+                className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all text-xs"
+                placeholder="DM"
+              />
+            </div>
+
+            {/* TVA 20% */}
+            <div>
+              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                TVA (20%)
+              </label>
+              <input
+                type="number"
+                step="0.01"
+                value={formData.TVA_20 || 0}
+                onChange={(e) => setFormData({ ...formData, TVA_20: parseFloat(e.target.value) || 0 })}
+                className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all text-xs"
+              />
+            </div>
+
+            {/* Mois */}
+            <div>
+              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                Mois *
+              </label>
+              <select
+                value={formData.Mois || ''}
+                onChange={(e) => setFormData({ ...formData, Mois: e.target.value })}
+                className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all text-xs"
+                required
+              >
+                <option value="">Sélectionner un mois</option>
+                {moisOptions.map(m => (
+                  <option key={m} value={m}>{m}</option>
+                ))}
+              </select>
+            </div>
+
+            {/* Compte à Débuter */}
+            <div>
+              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                Compte à Débuter
+              </label>
+              <input
+                type="text"
+                value={formData.Compte_A_Debuter || ''}
+                onChange={(e) => setFormData({ ...formData, Compte_A_Debuter: e.target.value })}
+                className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all text-xs"
+                placeholder="Ex: 0326754687"
+              />
+            </div>
+
+            {/* Nom Responsable Patrimoine */}
+            <div>
+              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                Responsable Patrimoine
+              </label>
+              <input
+                type="text"
+                value={formData.Nom_Responsable_Patrimoine || ''}
+                onChange={(e) => setFormData({ ...formData, Nom_Responsable_Patrimoine: e.target.value })}
+                className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all text-xs"
+                placeholder="Nom du responsable"
+              />
+            </div>
+
+            {/* Montant Hors Taxe */}
+            <div>
+              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                Montant Hors Taxe (Ar)
+              </label>
+              <input
+                type="number"
+                value={formData.Montant_hors_taxe || 0}
+                onChange={(e) => handleMontantHorsTaxeChange(e.target.value)}
+                className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all text-xs font-bold"
+              />
+            </div>
+
+            {/* Statut Paiement */}
+            <div>
+              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                Statut de Paiement *
+              </label>
+              <select
+                value={formData.Statut_paiement || ''}
+                onChange={(e) => setFormData({ ...formData, Statut_paiement: e.target.value })}
+                className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all text-xs font-semibold"
+                required
+              >
+                <option value="">Sélectionner un statut</option>
+                {statutOptions.map(s => (
+                  <option key={s} value={s}>{s}</option>
+                ))}
+              </select>
+            </div>
+
+            {/* Frais Banquaires */}
+            <div>
+              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                Frais Bancaires
+              </label>
+              <input
+                type="number"
+                step="0.01"
+                value={formData.Frais_banquaires || 0}
+                onChange={(e) => setFormData({ ...formData, Frais_banquaires: parseFloat(e.target.value) || 0 })}
+                className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all text-xs"
+              />
+            </div>
+
+            {/* Description */}
+            <div className="md:col-span-2">
+              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                Description de la prestation
+              </label>
+              <textarea
+                value={formData.Description || ''}
+                onChange={(e) => setFormData({ ...formData, Description: e.target.value })}
+                className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all text-xs resize-none"
+                rows={2}
+                placeholder="Détails de la prestation..."
+              />
+            </div>
+
+            {/* Adresse du Preneur */}
+            <div>
+              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                Adresse du Preneur
+              </label>
+              <input
+                type="text"
+                value={formData.Adresse_preneur || ''}
+                onChange={(e) => setFormData({ ...formData, Adresse_preneur: e.target.value })}
+                className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all text-xs"
+              />
+            </div>
+          </div>
+
+          <input type="hidden" name="Id_loc" value={formData.Id_loc} />
+
+          <div className="flex gap-3 pt-6 border-t border-slate-100">
+            <button
+              type="submit"
+              disabled={saving}
+              className="flex-1 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white px-6 py-3 rounded-xl transition-all font-bold text-xs flex items-center justify-center gap-2 shadow-lg shadow-blue-500/25 disabled:opacity-50"
+            >
+              <FaSave />
+              {saving ? 'Enregistrement...' : isEdit ? 'Mettre à jour la Facture' : 'Enregistrer la Facture'}
+            </button>
+            <button
+              type="button"
+              onClick={() => router.push('/locations')}
+              className="px-6 py-3 border border-slate-200 rounded-xl hover:bg-slate-50 transition-colors font-bold text-xs text-slate-700 flex items-center gap-2"
+            >
+              <FaTimes />
+              Annuler
+            </button>
+          </div>
+        </form>
+      </div>
+
+      {/* Factures Table */}
+      <div className="bg-white/80 backdrop-blur-xl rounded-3xl border border-slate-200/80 shadow-sm overflow-hidden">
+        <div className="p-6 border-b border-slate-100 flex justify-between items-center bg-white">
+          <h2 className="text-base font-bold text-slate-800 flex items-center gap-2">
+            <span className="p-2 rounded-lg bg-indigo-50 text-indigo-600">
+              <FaList className="text-xs" />
+            </span>
+            Factures Liées à la Location ({factures.length})
+          </h2>
+          <button
+            onClick={fetchFactures}
+            className="p-2 text-slate-400 hover:text-indigo-600 rounded-xl hover:bg-indigo-50 transition-colors"
+          >
+            <FaSync size={13} />
+          </button>
+        </div>
+
+        <div className="p-4">
+          {factures.length === 0 ? (
+            <div className="text-center py-12">
+              <FaFileInvoice className="text-4xl text-slate-300 mx-auto mb-3" />
+              <p className="text-xs font-bold text-slate-600">Aucune facture enregistrée pour cette location</p>
+              <p className="text-[11px] text-slate-400 mt-1">Utilisez le formulaire ci-dessus pour ajouter une facture.</p>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs border-separate border-spacing-y-1.5">
+                <thead>
+                  <tr className="text-slate-400 font-semibold uppercase tracking-wider text-[10px]">
+                    <th className="px-3 pb-2">N° FACTURE</th>
+                    <th className="px-3 pb-2">ÉMISSION</th>
+                    <th className="px-3 pb-2">ÉCHÉANCE</th>
+                    <th className="px-3 pb-2">EXERCICE & MOIS</th>
+                    <th className="px-3 pb-2">MONTANT HT</th>
+                    <th className="px-3 pb-2">STATUT</th>
+                    <th className="px-3 pb-2 text-right">ACTIONS</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {factures.map((facture, idx) => (
+                    <motion.tr
+                      key={facture.Id_fact}
+                      initial={{ opacity: 0, y: 10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ delay: 0.04 * (idx + 1) }}
+                      className="bg-slate-50/60 hover:bg-blue-50/40 rounded-xl transition-colors group"
+                    >
+                      <td className="px-3 py-3 rounded-l-xl font-mono font-bold text-blue-950">
+                        <span className="px-2.5 py-1 bg-white border border-blue-100 rounded-lg text-[11px] shadow-2xs">
+                          {facture.Id_fact}
+                        </span>
+                      </td>
+
+                      <td className="px-3 py-3 text-slate-600 font-medium">
+                        {formatDate(facture.Date_emission)}
+                      </td>
+
+                      <td className="px-3 py-3 text-slate-600 font-medium">
+                        {formatDate(facture.Date_echeance)}
+                      </td>
+
+                      <td className="px-3 py-3 text-slate-700 font-medium">
+                        <span className="bg-slate-200/50 px-2 py-0.5 rounded text-[11px]">
+                          {facture.Mois || 'N/A'} {facture.Exercice || ''}
+                        </span>
+                      </td>
+
+                      <td className="px-3 py-3 font-extrabold text-slate-900">
+                        {facture.Montant_hors_taxe ? `${Number(facture.Montant_hors_taxe).toLocaleString('fr-FR')} Ar` : '0 Ar'}
+                      </td>
+
+                      <td className="px-3 py-3">
+                        <span className={`px-2.5 py-1 rounded-full text-xs font-bold border ${
+                          facture.Statut_paiement === 'Payé'
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            : facture.Statut_paiement === 'Impayé'
+                            ? 'bg-rose-50 text-rose-700 border-rose-200'
+                            : 'bg-amber-50 text-amber-700 border-amber-200'
+                        }`}>
+                          {facture.Statut_paiement || 'N/A'}
+                        </span>
+                      </td>
+
+                      <td className="px-3 py-3 text-right rounded-r-xl">
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            onClick={() => handleEdit(facture)}
+                            className="p-2 text-amber-600 hover:bg-amber-50 rounded-lg transition-colors border border-amber-100/60 bg-white"
+                            title="Modifier"
+                          >
+                            <FaEdit size={12} />
+                          </button>
+                          <button
+                            onClick={() => handleDelete(facture.Id_fact)}
+                            className="p-2 text-rose-600 hover:bg-rose-50 rounded-lg transition-colors border border-rose-100/60 bg-white"
+                            title="Supprimer"
+                          >
+                            <FaTrash size={12} />
+                          </button>
+                          <button
+                            onClick={() => handlePrint(facture.Id_fact)}
+                            className="p-2 text-emerald-600 hover:bg-emerald-50 rounded-lg transition-colors border border-emerald-100/60 bg-white"
+                            title="Imprimer la facture"
+                          >
+                            <FaPrint size={12} />
+                          </button>
+                        </div>
+                      </td>
+                    </motion.tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </div>
+    </motion.div>
+  );
+}
+
+export default function FacturesPage() {
+  return (
+    <Suspense fallback={
+      <div className="min-h-screen flex items-center justify-center bg-slate-50">
+        <div className="animate-spin rounded-full h-10 w-10 border-b-2 border-indigo-600"></div>
+      </div>
+    }>
+      <FacturesContent />
+    </Suspense>
   );
 }
