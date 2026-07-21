@@ -27,6 +27,22 @@ interface LocationInfo {
   Montant_avance?: number;
   Montant_reste?: number;
   Id_fact?: string;
+  Date_emission?: string;
+  Date_echeance?: string;
+  Depart?: string;
+  Destination?: string;
+  Code_gare?: string;
+  Exercice?: string;
+  DM?: string;
+  TVA_20?: number;
+  Mois?: string;
+  Compte_A_Debuter?: string;
+  Description?: string;
+  Nom_Responsable_Patrimoine?: string;
+  Montant_hors_taxe?: number;
+  Statut_paiement?: string;
+  Frais_banquaires?: number;
+  Adresse_preneur?: string;
 }
 
 interface Facture {
@@ -58,6 +74,7 @@ const moisOptions = [
 ];
 
 const statutOptions = ['Payé', 'Impayé', 'Partiellement payé'];
+const factureIdPattern = /^[A-Za-z0-9-]{1,10}$/;
 
 export default function FacturesPage() {
   const router = useRouter();
@@ -72,6 +89,7 @@ export default function FacturesPage() {
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [isEdit, setIsEdit] = useState(false);
+  const [originalFactureId, setOriginalFactureId] = useState<string | null>(null);
 
   // Formulaire
   const [formData, setFormData] = useState<Facture>({
@@ -99,9 +117,9 @@ export default function FacturesPage() {
 
   // Génération automatique de l'ID de facture
   const generateFactureId = (): string => {
-    const year = new Date().getFullYear();
-    const count = factures.length + 1;
-    return `FACT-${year}-${String(count).padStart(4, '0')}`;
+    const yearSuffix = String(new Date().getFullYear()).slice(-2);
+    const count = String(factures.length + 1).padStart(4, '0');
+    return `FAC${yearSuffix}${count}`.slice(0, 10);
   };
 
   // Chargement des données
@@ -127,33 +145,74 @@ export default function FacturesPage() {
 
   const fetchLocation = async () => {
     try {
-      const response = await fetch(`/api/factures/location/${locationId}`);
-      if (!response.ok) throw new Error('Erreur lors du chargement de la location');
+      // ⚠️ IMPORTANT: Encoder l'ID pour l'URL
+      const encodedId = encodeURIComponent(locationId || '');
+      console.log('🔍 Chargement de la location avec ID encodé:', encodedId);
+      
+      const response = await fetch(`/api/factures/location/${encodedId}`);
+      
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}));
+        throw new Error(errorData.error || 'Erreur lors du chargement de la location');
+      }
+      
       const data = await response.json();
+      console.log('✅ Location chargée:', data);
+      
       setLocation(data);
       
       // Mettre à jour le formulaire avec les données de la location
+      const hasExistingFacture = Boolean(data.Id_fact);
       setFormData(prev => ({
         ...prev,
         Id_loc: data.Id_loc,
         Montant_avance: data.Montant_avance || 0,
         Montant_reste: data.Montant_reste || data.Montant || 0,
+        Date_emission: data.Date_emission || '',
+        Date_echeance: data.Date_echeance || '',
+        Depart: data.Depart || '',
+        Destination: data.Destination || '',
+        Code_gare: data.Code_gare || '',
+        Exercice: data.Exercice || new Date().getFullYear().toString(),
+        DM: data.DM || '',
+        TVA_20: data.TVA_20 || 0,
+        Mois: data.Mois || '',
+        Compte_A_Debuter: data.Compte_A_Debuter || '',
+        Description: data.Description || '',
+        Nom_Responsable_Patrimoine: data.Nom_Responsable_Patrimoine || '',
         Montant_hors_taxe: data.Montant || 0,
+        Statut_paiement: data.Statut_paiement || '',
+        Frais_banquaires: data.Frais_banquaires || 0,
         Adresse_preneur: data.preneur_adresse || '',
         Id_fact: data.Id_fact || generateFactureId()
       }));
+
+      // Si une facture existe déjà pour cette location, on passe en mode édition
+      setIsEdit(hasExistingFacture);
+      setOriginalFactureId(hasExistingFacture ? data.Id_fact : null);
     } catch (err) {
+      console.error('❌ Erreur fetchLocation:', err);
       setError(err instanceof Error ? err.message : 'Une erreur est survenue');
     }
   };
 
   const fetchFactures = async () => {
     try {
-      const response = await fetch(`/api/factures?locationId=${locationId}`);
-      if (!response.ok) throw new Error('Erreur lors du chargement des factures');
+      // ⚠️ IMPORTANT: Encoder l'ID pour l'URL
+      const encodedId = encodeURIComponent(locationId || '');
+      console.log('🔍 Chargement des factures avec ID encodé:', encodedId);
+      
+      const response = await fetch(`/api/factures?locationId=${encodedId}`);
+      
+      if (!response.ok) {
+        throw new Error('Erreur lors du chargement des factures');
+      }
+      
       const data = await response.json();
+      console.log('✅ Factures chargées:', data);
       setFactures(data);
     } catch (err) {
+      console.error('❌ Erreur fetchFactures:', err);
       setError(err instanceof Error ? err.message : 'Une erreur est survenue');
     } finally {
       setLoading(false);
@@ -190,37 +249,107 @@ export default function FacturesPage() {
   };
 
   // Soumission du formulaire
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSaving(true);
-    setError(null);
+// app/(dashboard)/factures/page.tsx - Modifier handleSubmit
 
-    try {
-      const payload = {
-        ...formData,
-        isEdit: isEdit && formData.Id_fact === location?.Id_fact
-      };
+const handleSubmit = async (e: React.FormEvent) => {
+  e.preventDefault();
+  setSaving(true);
+  setError(null);
 
-      const response = await fetch('/api/factures', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
+  try {
+    const wasEditing = isEdit || Boolean(originalFactureId);
 
-      const result = await response.json();
+    // Vérifier que l'ID de facture est présent
+    if (!formData.Id_fact) {
+      setError('Le numéro de facture est requis');
+      setSaving(false);
+      return;
+    }
 
-      if (!response.ok) {
-        throw new Error(result.error || 'Erreur lors de l\'enregistrement');
+    if (!factureIdPattern.test(formData.Id_fact)) {
+      setError("Le numéro de facture doit contenir 1 à 10 caractères alphanumériques ou tirets");
+      setSaving(false);
+      return;
+    }
+
+    // Vérifier que l'ID location est présent
+      if (!formData.Id_loc) {
+        setError("L'ID de location est requis");
+        setSaving(false);
+        return;
       }
 
-      setSuccessMessage(result.message);
-      setIsEdit(false);
-      await fetchFactures();
-      
-      // Réinitialiser le formulaire avec un nouvel ID
+      if (!formData.Date_emission) {
+        setError("La date d'émission est requise");
+        setSaving(false);
+        return;
+      }
+
+      if (!formData.Mois) {
+        setError('Le mois est requis');
+        setSaving(false);
+        return;
+      }
+
+      if (!formData.Statut_paiement) {
+        setError('Le statut de paiement est requis');
+        setSaving(false);
+        return;
+      }
+
+    const payload = {
+      ...formData,
+      isEdit,
+      originalId_fact: originalFactureId
+    };
+
+    console.log('📤 Envoi du payload:', JSON.stringify(payload, null, 2));
+
+    const response = await fetch('/api/factures', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+
+    // Lire la réponse
+    const responseText = await response.text();
+    let result: any = {};
+
+    if (responseText.trim()) {
+      try {
+        result = JSON.parse(responseText);
+      } catch {
+        result = { error: responseText };
+      }
+    }
+    console.log('📥 Réponse reçue:', result);
+
+    if (!response.ok) {
+      // Afficher le message d'erreur détaillé
+      const errorMessage = result.error || result.details || 'Erreur lors de l\'enregistrement';
+      console.error('❌ Erreur API:', result);
+      throw new Error(errorMessage);
+    }
+
+    setSuccessMessage(result.message);
+    await fetchFactures();
+
+    if (wasEditing) {
+      // Garder la facture en mode édition si elle existait déjà
+      setIsEdit(true);
+      setOriginalFactureId(result.data?.originalId_fact || originalFactureId);
       setFormData(prev => ({
         ...prev,
-        Id_fact: generateFactureId(),
+        Id_fact: result.data?.Id_fact || prev.Id_fact
+      }));
+    } else {
+      // Réinitialiser le formulaire pour une nouvelle facture
+      setIsEdit(false);
+      setOriginalFactureId(null);
+      const newId = generateFactureId();
+      setFormData(prev => ({
+        ...prev,
+        Id_fact: newId,
         Date_emission: '',
         Date_echeance: '',
         Depart: '',
@@ -234,16 +363,19 @@ export default function FacturesPage() {
         Description: '',
         Nom_Responsable_Patrimoine: '',
         Statut_paiement: '',
-        Frais_banquaires: 0
+        Frais_banquaires: 0,
+        Adresse_preneur: location?.preneur_adresse || ''
       }));
-
-      setTimeout(() => setSuccessMessage(null), 3000);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Une erreur est survenue');
-    } finally {
-      setSaving(false);
     }
-  };
+
+    setTimeout(() => setSuccessMessage(null), 3000);
+  } catch (err) {
+    console.error('❌ Erreur handleSubmit:', err);
+    setError(err instanceof Error ? err.message : 'Une erreur est survenue');
+  } finally {
+    setSaving(false);
+  }
+};
 
   // Suppression d'une facture
   const handleDelete = async (id: string) => {
@@ -260,6 +392,7 @@ export default function FacturesPage() {
       await fetchFactures();
       setTimeout(() => setSuccessMessage(null), 3000);
     } catch (err) {
+      console.error('❌ Erreur handleDelete:', err);
       setError(err instanceof Error ? err.message : 'Une erreur est survenue');
     }
   };
@@ -268,8 +401,13 @@ export default function FacturesPage() {
   const handleEdit = (facture: Facture) => {
     setFormData(facture);
     setIsEdit(true);
+    setOriginalFactureId(facture.Id_fact);
     // Scroll vers le formulaire
     document.getElementById('form-section')?.scrollIntoView({ behavior: 'smooth' });
+  };
+
+  const handlePrint = (factureId: string) => {
+    router.push(`/factures/impression/${encodeURIComponent(factureId)}` as any);
   };
 
   if (loading) {
@@ -290,6 +428,7 @@ export default function FacturesPage() {
           <div className="text-red-500 text-5xl mb-4">⚠️</div>
           <h2 className="text-xl font-bold text-gray-800 mb-2">Erreur</h2>
           <p className="text-gray-600">{error || 'Aucune location sélectionnée'}</p>
+          <p className="text-gray-400 text-sm mt-1">ID: {locationId}</p>
           <button
             onClick={() => router.push('/locations')}
             className="mt-6 px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
@@ -338,6 +477,26 @@ export default function FacturesPage() {
             </button>
           </div>
         )}
+
+        <div className={`mb-4 p-3 rounded-lg border flex items-center gap-3 ${
+          isEdit
+            ? 'bg-amber-50 border-amber-200 text-amber-800'
+            : 'bg-blue-50 border-blue-200 text-blue-800'
+        }`}>
+          <span className="text-lg">
+            {isEdit ? '📝' : '✨'}
+          </span>
+          <div>
+            <p className="font-medium">
+              {isEdit ? 'Mode modification' : 'Mode création'}
+            </p>
+            <p className="text-sm opacity-90">
+              {isEdit
+                ? 'Une facture existante est chargée pour cette location.'
+                : 'Aucune facture liée détectée. Vous pouvez créer une nouvelle facture.'}
+            </p>
+          </div>
+        </div>
 
         {/* Informations de la location */}
         <div className="bg-white rounded-lg shadow-sm border border-gray-100 mb-6">
@@ -722,11 +881,13 @@ export default function FacturesPage() {
                         <td className="px-4 py-3 text-gray-600 hidden md:table-cell">{facture.Code_gare || 'N/A'}</td>
                         <td className="px-4 py-3 text-gray-600 hidden lg:table-cell">{facture.Exercice || 'N/A'}</td>
                         <td className="px-4 py-3 text-gray-600 hidden xl:table-cell">{facture.DM || 'N/A'}</td>
-                        <td className="px-4 py-3 text-gray-600 hidden xl:table-cell">{facture.TVA_20?.toFixed(2) || '0.00'}</td>
+                        {/*<td className="px-4 py-3 text-gray-600 hidden xl:table-cell">{facture.TVA_20?.toFixed(2) || '0.00'}</td>
+                        {/*Par ceci : */} 
+                        <td className="px-4 py-3 text-gray-600 hidden xl:table-cell">{facture.TVA_20 ? Number(facture.TVA_20).toFixed(2) : '0.00'}</td>
                         <td className="px-4 py-3 text-gray-600 hidden md:table-cell">{facture.Mois || 'N/A'}</td>
                         <td className="px-4 py-3 text-gray-600 hidden xl:table-cell">{facture.Compte_A_Debuter || 'N/A'}</td>
                         <td className="px-4 py-3 text-gray-600 hidden lg:table-cell">
-                          {facture.Montant_hors_taxe?.toLocaleString() || '0'}
+                        {facture.Montant_hors_taxe ? Number(facture.Montant_hors_taxe).toLocaleString() : '0'} {/*autre similaire :  champs numériques qui pourraient être des chaînes */}
                         </td>
                         <td className="px-4 py-3">
                           <span className={`px-2.5 py-1 rounded-full text-xs font-medium ${
@@ -756,6 +917,7 @@ export default function FacturesPage() {
                               <FaTrash size={14} />
                             </button>
                             <button
+                              onClick={() => handlePrint(facture.Id_fact)}
                               className="p-2 text-green-600 hover:bg-green-50 rounded-lg transition-colors"
                               title="Imprimer"
                             >

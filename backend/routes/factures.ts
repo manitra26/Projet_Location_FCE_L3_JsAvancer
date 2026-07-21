@@ -161,7 +161,7 @@ export const createFacture = async (
     // Ajouter les champs optionnels
     for (const [key, value] of Object.entries(data)) {
       if (key !== "id_loc" && value !== undefined && value !== null) {
-        keys.push(this.snakeToCamel(key) || key);
+        keys.push(snakeToCamel(key) || key);
         values.push(value);
         placeholders.push("?");
       }
